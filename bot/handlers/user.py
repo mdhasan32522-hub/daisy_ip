@@ -64,7 +64,7 @@ async def cb_home(cb: CallbackQuery, state: FSMContext, lang: str) -> None:
 
 @router.callback_query(Menu.filter(F.action == "lang"))
 async def cb_lang(cb: CallbackQuery, db: Database, lang: str) -> None:
-    new_lang = "en" if lang == "bn" else "bn"
+    new_lang = "ru" if lang == "en" else "en"
     await queries.set_lang(db, cb.from_user.id, new_lang)
     await cb.answer(t(new_lang, "lang_changed"))
     await safe_edit(cb.message, t(new_lang, "main_menu"), main_menu(new_lang))

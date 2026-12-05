@@ -77,9 +77,9 @@ def load_config() -> Config:
     except ZoneInfoNotFoundError as exc:
         raise RuntimeError(f"Unknown TIMEZONE: {tz}") from exc
 
-    lang = os.getenv("DEFAULT_LANG", "bn").strip().lower()
-    if lang not in {"bn", "en"}:
-        lang = "bn"
+    lang = os.getenv("DEFAULT_LANG", "en").strip().lower()
+    if lang not in {"en", "ru"}:
+        lang = "en"
 
     return Config(
         bot_token=token,

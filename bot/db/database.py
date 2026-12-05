@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS users (
     username    TEXT,
     balance     INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
     is_banned   INTEGER NOT NULL DEFAULT 0,
-    lang        TEXT    NOT NULL DEFAULT 'bn',
+    lang        TEXT    NOT NULL DEFAULT 'en',
     created_at  TEXT    NOT NULL
 );
 

@@ -1,4 +1,4 @@
-"""Bengali + English user-facing texts. Admin panel is English-only."""
+"""English + Russian user-facing texts. Admin panel is English-only."""
 from __future__ import annotations
 
 TEXTS: dict[str, dict[str, str]] = {
@@ -10,7 +10,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "btn_add_funds": "➕ Add Funds",
         "btn_orders": "📦 My Orders",
         "btn_support": "🆘 Support",
-        "btn_lang": "🌐 বাংলা",
+        "btn_lang": "🌐 Русский",
         "btn_back": "⬅️ Back",
         "btn_home": "🏠 Menu",
         "btn_cancel": "✖️ Cancel",
@@ -79,87 +79,87 @@ TEXTS: dict[str, dict[str, str]] = {
         "use_menu": "Please use the menu buttons 👇",
         "balance_adjusted": "💰 Your balance was adjusted by an admin: {delta}\nNew balance: {balance}",
     },
-    "bn": {
-        "welcome": "👋 স্বাগতম, {name}!\n\nউচ্চমানের SOCKS5 প্রক্সি — তাৎক্ষণিক ডেলিভারি।\nনিচের মেনু থেকে একটি অপশন বেছে নিন:",
-        "main_menu": "🏠 মূল মেনু — একটি অপশন বেছে নিন:",
-        "btn_buy": "🛒 প্রক্সি কিনুন",
-        "btn_balance": "💰 ব্যালেন্স",
-        "btn_add_funds": "➕ টাকা যোগ করুন",
-        "btn_orders": "📦 আমার অর্ডার",
-        "btn_support": "🆘 সাপোর্ট",
+    "ru": {
+        "welcome": "👋 Добро пожаловать, {name}!\n\nКачественные SOCKS5-прокси с мгновенной выдачей.\nВыберите действие ниже:",
+        "main_menu": "🏠 Главное меню — выберите действие:",
+        "btn_buy": "🛒 Купить прокси",
+        "btn_balance": "💰 Баланс",
+        "btn_add_funds": "➕ Пополнить",
+        "btn_orders": "📦 Мои заказы",
+        "btn_support": "🆘 Поддержка",
         "btn_lang": "🌐 English",
-        "btn_back": "⬅️ পেছনে",
-        "btn_home": "🏠 মেনু",
-        "btn_cancel": "✖️ বাতিল",
-        "btn_confirm": "✅ কেনা নিশ্চিত করুন",
-        "choose_country": "🌍 দেশ বেছে নিন:",
-        "no_products": "😔 এই মুহূর্তে কোনো প্রক্সি পাওয়া যাচ্ছে না। পরে আবার চেষ্টা করুন।",
-        "choose_product": "📦 <b>{country}</b> — একটি প্যাকেজ বেছে নিন:",
+        "btn_back": "⬅️ Назад",
+        "btn_home": "🏠 Меню",
+        "btn_cancel": "✖️ Отмена",
+        "btn_confirm": "✅ Подтвердить покупку",
+        "choose_country": "🌍 Выберите страну:",
+        "no_products": "😔 Сейчас нет доступных прокси. Загляните позже.",
+        "choose_product": "📦 <b>{country}</b> — выберите тариф:",
         "product_details": (
-            "📦 <b>{name}</b>\n🌍 দেশ: {country}\n🔧 ধরন: {type}\n⏳ মেয়াদ: {days} দিন\n"
-            "💵 দাম: <b>{price}</b>\n📊 স্টকে আছে: {stock}টি\n\n💰 আপনার ব্যালেন্স: {balance}"
+            "📦 <b>{name}</b>\n🌍 Страна: {country}\n🔧 Тип: {type}\n⏳ Срок: {days} дн.\n"
+            "💵 Цена: <b>{price}</b>\n📊 В наличии: {stock}\n\n💰 Ваш баланс: {balance}"
         ),
-        "type_residential": "রেসিডেনশিয়াল",
-        "type_datacenter": "ডেটাসেন্টার",
-        "out_of_stock": "❌ দুঃখিত, এই প্যাকেজটি স্টকে নেই।",
-        "insufficient": "❌ পর্যাপ্ত ব্যালেন্স নেই। আগে ➕ টাকা যোগ করুন।",
-        "product_unavailable": "❌ এই প্যাকেজটি আর পাওয়া যাচ্ছে না।",
+        "type_residential": "Резидентные",
+        "type_datacenter": "Дата-центр",
+        "out_of_stock": "❌ К сожалению, этот тариф закончился.",
+        "insufficient": "❌ Недостаточно средств. Сначала нажмите ➕ Пополнить.",
+        "product_unavailable": "❌ Этот тариф больше недоступен.",
         "refunded": (
-            "⚠️ দুঃখিত, স্টকের কোনো প্রক্সি কোয়ালিটি টেস্টে পাস করেনি। "
-            "আপনার টাকা ব্যালেন্সে ফেরত দেওয়া হয়েছে এবং অ্যাডমিনকে জানানো হয়েছে।"
+            "⚠️ К сожалению, ни один прокси из наличия не прошёл проверку качества. "
+            "Средства возвращены на баланс, администратор уведомлён."
         ),
-        "checking": "⏳ অর্ডার প্রসেস হচ্ছে এবং প্রক্সি টেস্ট করা হচ্ছে… অনুগ্রহ করে অপেক্ষা করুন।",
-        "processing": "⏳ আপনার আগের অর্ডারটি এখনো প্রসেস হচ্ছে…",
+        "checking": "⏳ Обрабатываем заказ и проверяем прокси… подождите.",
+        "processing": "⏳ Ваш предыдущий заказ ещё обрабатывается…",
         "delivered": (
-            "✅ <b>অর্ডার #{order_id} সম্পন্ন!</b>\n\n📦 {name}\n\n<b>host:port:user:pass</b>\n<code>{line}</code>\n\n"
-            "<b>SOCKS5 URL</b>\n<code>{url}</code>\n\n⏳ মেয়াদ শেষ: {expires}\n💰 অবশিষ্ট ব্যালেন্স: {balance}"
+            "✅ <b>Заказ #{order_id} выполнен!</b>\n\n📦 {name}\n\n<b>host:port:user:pass</b>\n<code>{line}</code>\n\n"
+            "<b>SOCKS5 URL</b>\n<code>{url}</code>\n\n⏳ Действует до: {expires}\n💰 Остаток баланса: {balance}"
         ),
-        "balance": "💰 আপনার ব্যালেন্স: <b>{balance}</b>\n🆔 আপনার আইডি: <code>{tg_id}</code>",
-        "choose_method": "➕ পেমেন্ট মেথড বেছে নিন:",
+        "balance": "💰 Ваш баланс: <b>{balance}</b>\n🆔 Ваш ID: <code>{tg_id}</code>",
+        "choose_method": "➕ Выберите способ оплаты:",
         "pay_mobile": (
-            "📲 <b>{method}</b> — Send Money\nনম্বর: <code>{target}</code>\n\n"
-            "১. উপরের নম্বরে Send Money করুন।\n২. তারপর কত টাকা পাঠিয়েছেন তা লিখুন ({currency}):"
+            "📲 <b>{method}</b> — перевод\nНомер: <code>{target}</code>\n\n"
+            "1. Отправьте деньги на номер выше.\n2. Затем введите отправленную сумму (в {currency}):"
         ),
         "pay_usdt": (
-            "💎 <b>USDT (TRC20)</b>\nঠিকানা: <code>{target}</code>\n\n"
-            "⚠️ শুধুমাত্র TRON (TRC20) নেটওয়ার্কে USDT পাঠান।\nতারপর জমার পরিমাণ {currency}-তে লিখুন:"
+            "💎 <b>USDT (TRC20)</b>\nАдрес: <code>{target}</code>\n\n"
+            "⚠️ Отправляйте USDT только в сети TRON (TRC20).\nЗатем введите сумму пополнения в {currency}:"
         ),
         "pay_usdt_bep20": (
-            "💎 <b>USDT (BEP20)</b>\nঠিকানা: <code>{target}</code>\n\n"
-            "⚠️ শুধুমাত্র BNB Smart Chain (BEP20) নেটওয়ার্কে USDT পাঠান।\nতারপর জমার পরিমাণ {currency}-তে লিখুন:"
+            "💎 <b>USDT (BEP20)</b>\nАдрес: <code>{target}</code>\n\n"
+            "⚠️ Отправляйте USDT только в сети BNB Smart Chain (BEP20).\nЗатем введите сумму пополнения в {currency}:"
         ),
-        "method_unavailable": "❌ এই পেমেন্ট মেথডটি এখন বন্ধ আছে।",
-        "ask_trx": "🧾 এখন ট্রানজেকশন আইডি (TrxID / TxHash) পাঠান:",
-        "bad_amount": "❌ ভুল পরিমাণ। শুধু সংখ্যা লিখুন, যেমন 500 বা 250.50",
-        "bad_trx": "❌ ট্রানজেকশন আইডি সঠিক নয়। আবার চেক করে পাঠান।",
-        "dup_trx": "❌ এই ট্রানজেকশন আইডি আগেই জমা দেওয়া হয়েছে।",
+        "method_unavailable": "❌ Этот способ оплаты сейчас недоступен.",
+        "ask_trx": "🧾 Теперь отправьте ID транзакции (TxHash):",
+        "bad_amount": "❌ Неверная сумма. Отправьте только число, например 50 или 25.50",
+        "bad_trx": "❌ Неверный ID транзакции. Проверьте и отправьте ещё раз.",
+        "dup_trx": "❌ Этот ID транзакции уже был отправлен.",
         "deposit_created": (
-            "✅ ডিপোজিট রিকোয়েস্ট #{id} জমা হয়েছে!\nপরিমাণ: {amount}\nTrxID: <code>{trx}</code>\n\n"
-            "অ্যাডমিন যাচাই করলে আপনাকে জানানো হবে।"
+            "✅ Заявка на пополнение #{id} отправлена!\nСумма: {amount}\nTxHash: <code>{trx}</code>\n\n"
+            "Мы сообщим, когда администратор её проверит."
         ),
-        "deposit_approved": "✅ আপনার ডিপোজিট #{id} ({amount}) অনুমোদিত হয়েছে!\n💰 নতুন ব্যালেন্স: {balance}",
-        "deposit_rejected": "❌ আপনার ডিপোজিট #{id} ({amount}) বাতিল করা হয়েছে।\nকারণ: {reason}",
-        "no_reason": "উল্লেখ নেই",
-        "orders_empty": "📦 আপনার কোনো সক্রিয় প্রক্সি নেই।",
-        "orders_header": "📦 <b>আপনার সক্রিয় প্রক্সি</b>",
-        "order_item": "<b>#{order_id}</b> {name} ({country})\n<code>{line}</code>\n<code>{url}</code>\n⏳ মেয়াদ শেষ: {expires}",
-        "support": "🆘 সাহায্যের জন্য যোগাযোগ করুন: @{username}",
-        "support_none": "🆘 সাপোর্ট কন্টাক্ট এখনো সেট করা হয়নি।",
+        "deposit_approved": "✅ Пополнение #{id} ({amount}) подтверждено!\n💰 Новый баланс: {balance}",
+        "deposit_rejected": "❌ Пополнение #{id} ({amount}) отклонено.\nПричина: {reason}",
+        "no_reason": "не указана",
+        "orders_empty": "📦 У вас нет активных прокси.",
+        "orders_header": "📦 <b>Ваши активные прокси</b>",
+        "order_item": "<b>#{order_id}</b> {name} ({country})\n<code>{line}</code>\n<code>{url}</code>\n⏳ Действует до: {expires}",
+        "support": "🆘 Нужна помощь? Напишите в поддержку: @{username}",
+        "support_none": "🆘 Контакт поддержки пока не настроен.",
         "expiry_reminder": (
-            "⏰ রিমাইন্ডার: অর্ডার #{order_id} ({name})-এর প্রক্সির মেয়াদ {expires}-এ শেষ হবে "
-            "(২৪ ঘণ্টার কম বাকি)।\n<code>{line}</code>\n\nনতুন প্রক্সি কিনতে 🛒 প্রক্সি কিনুন চাপুন।"
+            "⏰ Напоминание: прокси из заказа #{order_id} ({name}) истекает {expires} "
+            "(осталось меньше 24 ч).\n<code>{line}</code>\n\nКупить новый можно в любое время: 🛒 Купить прокси."
         ),
-        "lang_changed": "✅ ভাষা বাংলা করা হয়েছে।",
-        "slow_down": "⏳ খুব দ্রুত! একটু ধীরে চেষ্টা করুন।",
-        "cancelled": "✖️ বাতিল করা হয়েছে।",
-        "error_generic": "⚠️ কিছু একটা সমস্যা হয়েছে। একটু পরে আবার চেষ্টা করুন।",
-        "use_menu": "অনুগ্রহ করে মেনুর বাটন ব্যবহার করুন 👇",
-        "balance_adjusted": "💰 অ্যাডমিন আপনার ব্যালেন্স পরিবর্তন করেছেন: {delta}\nনতুন ব্যালেন্স: {balance}",
+        "lang_changed": "✅ Язык изменён на русский.",
+        "slow_down": "⏳ Слишком быстро! Подождите немного.",
+        "cancelled": "✖️ Отменено.",
+        "error_generic": "⚠️ Что-то пошло не так. Попробуйте позже.",
+        "use_menu": "Пожалуйста, используйте кнопки меню 👇",
+        "balance_adjusted": "💰 Администратор изменил ваш баланс: {delta}\nНовый баланс: {balance}",
     },
 }
 
 
 def t(lang: str | None, key: str, **kwargs: object) -> str:
-    table = TEXTS.get(lang or "bn", TEXTS["bn"])
+    table = TEXTS.get(lang or "en", TEXTS["en"])
     template = table.get(key) or TEXTS["en"].get(key, key)
     return template.format(**kwargs) if kwargs else template

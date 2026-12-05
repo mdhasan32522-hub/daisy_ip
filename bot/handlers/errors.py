@@ -43,5 +43,5 @@ async def on_error(event: ErrorEvent, bot: Bot, config: Config) -> bool:
         if upd.callback_query:
             await upd.callback_query.answer(t("en", "error_generic")[:190], show_alert=True)
         elif upd.message:
-            await upd.message.answer(t("bn", "error_generic") + "\n" + t("en", "error_generic"))
+            await upd.message.answer(t("ru", "error_generic") + "\n" + t("en", "error_generic"))
     return True
