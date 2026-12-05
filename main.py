@@ -79,9 +79,16 @@ async def main() -> None:
         nonlocal reminder_task
         await bot.set_my_commands(
             [
-                BotCommand(command="start", description="Main menu / মূল মেনু"),
-                BotCommand(command="cancel", description="Cancel / বাতিল"),
+                BotCommand(command="start", description="Main menu"),
+                BotCommand(command="cancel", description="Cancel"),
             ]
+        )
+        await bot.set_my_commands(
+            [
+                BotCommand(command="start", description="Главное меню"),
+                BotCommand(command="cancel", description="Отмена"),
+            ],
+            language_code="ru",
         )
         reminder_task = asyncio.create_task(reminder_loop(bot, db, config))
         me = await bot.get_me()
