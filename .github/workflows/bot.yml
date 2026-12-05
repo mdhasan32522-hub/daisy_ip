@@ -1,6 +1,7 @@
 # Runs the bot on GitHub Actions (no VPS).
 # - Each run lasts ~5h45m, then the bot stops cleanly and the next run starts.
 # - The hourly schedule keeps one run waiting in line, so a new run starts right after the old one ends.
+# - Every push to main restarts the bot with the new code (database is saved first).
 # - The database (data/bot.db) is kept between runs in the Actions cache, encrypted with the DB_KEY secret.
 #
 # Secrets needed (Settings → Secrets and variables → Actions):
@@ -11,12 +12,16 @@ name: Run bot
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
   schedule:
     - cron: "17 * * * *"
 
+# A push (code change) stops the running bot and starts the new code right away.
+# Scheduled runs never stop a running bot; they wait in line.
 concurrency:
   group: proxybot
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
   contents: read
