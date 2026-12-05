@@ -19,7 +19,7 @@ class BuyConfirm(CallbackData, prefix="bk"):
 
 
 class DepMethod(CallbackData, prefix="dm"):
-    method: str  # bkash | nagad | usdt
+    method: str  # bkash | nagad | usdt | usdt_bep20
 
 
 # ---------- admin ----------

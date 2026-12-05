@@ -325,7 +325,7 @@ async def upload_wrong(message: Message) -> None:
 
 
 # ================= deposits =================
-METHOD_NAMES = {"bkash": "bKash", "nagad": "Nagad", "usdt": "USDT (TRC20)"}
+METHOD_NAMES = {"bkash": "bKash", "nagad": "Nagad", "usdt": "USDT (TRC20)", "usdt_bep20": "USDT (BEP20)"}
 
 
 def _deposit_text(d: dict, config: Config) -> str:

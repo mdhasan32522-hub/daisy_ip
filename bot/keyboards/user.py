@@ -63,11 +63,20 @@ def confirm_kb(lang: str, product: dict, can_buy: bool) -> InlineKeyboardMarkup:
     return b.as_markup()
 
 
-def methods_kb(lang: str) -> InlineKeyboardMarkup:
+METHOD_BUTTONS = (
+    ("bkash", "📲 bKash"),
+    ("nagad", "📲 Nagad"),
+    ("usdt", "💎 USDT (TRC20)"),
+    ("usdt_bep20", "💎 USDT (BEP20 · BNB Smart Chain)"),
+)
+
+
+def methods_kb(lang: str, config=None) -> InlineKeyboardMarkup:
+    """Payment method buttons; methods without a number/address in .env are hidden."""
     b = InlineKeyboardBuilder()
-    b.button(text="📲 bKash", callback_data=DepMethod(method="bkash"))
-    b.button(text="📲 Nagad", callback_data=DepMethod(method="nagad"))
-    b.button(text="💎 USDT (TRC20)", callback_data=DepMethod(method="usdt"))
+    for method, label in METHOD_BUTTONS:
+        if config is None or config.payment_target(method):
+            b.button(text=label, callback_data=DepMethod(method=method))
     b.button(text=t(lang, "btn_home"), callback_data=Menu(action="home"))
-    b.adjust(2, 1, 1)
+    b.adjust(1)
     return b.as_markup()

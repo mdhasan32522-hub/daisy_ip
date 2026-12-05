@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 router = Router(name="user")
 
 TRX_RE = re.compile(r"^[A-Za-z0-9]{6,80}$")
-METHOD_NAMES = {"bkash": "bKash", "nagad": "Nagad", "usdt": "USDT (TRC20)"}
+METHOD_NAMES = {"bkash": "bKash", "nagad": "Nagad", "usdt": "USDT (TRC20)", "usdt_bep20": "USDT (BEP20)"}
 
 _in_flight: set[int] = set()  # users with a purchase currently running
 
@@ -227,10 +227,10 @@ async def cb_confirm(
 
 # ---------------- add funds ----------------
 @router.callback_query(Menu.filter(F.action == "funds"))
-async def cb_funds(cb: CallbackQuery, state: FSMContext, lang: str) -> None:
+async def cb_funds(cb: CallbackQuery, state: FSMContext, lang: str, config: Config) -> None:
     await state.clear()
     await cb.answer()
-    await safe_edit(cb.message, t(lang, "choose_method"), methods_kb(lang))
+    await safe_edit(cb.message, t(lang, "choose_method"), methods_kb(lang, config))
 
 
 @router.callback_query(DepMethod.filter())
@@ -243,7 +243,7 @@ async def cb_method(cb: CallbackQuery, callback_data: DepMethod, state: FSMConte
     await cb.answer()
     await state.set_state(DepositSG.amount)
     await state.update_data(method=method)
-    key = "pay_usdt" if method == "usdt" else "pay_mobile"
+    key = {"usdt": "pay_usdt", "usdt_bep20": "pay_usdt_bep20"}.get(method, "pay_mobile")
     text = t(lang, key, method=METHOD_NAMES[method], target=h(target), currency=config.currency)
     await safe_edit(cb.message, text, cancel_kb(lang))
 

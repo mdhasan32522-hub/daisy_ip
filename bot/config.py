@@ -33,6 +33,7 @@ class Config:
     bkash_number: str
     nagad_number: str
     usdt_trc20_address: str
+    usdt_bep20_address: str
     support_username: str
     default_lang: str
     timezone: str
@@ -50,6 +51,7 @@ class Config:
             "bkash": self.bkash_number,
             "nagad": self.nagad_number,
             "usdt": self.usdt_trc20_address,
+            "usdt_bep20": self.usdt_bep20_address,
         }.get(method, "")
 
 
@@ -86,6 +88,7 @@ def load_config() -> Config:
         bkash_number=os.getenv("BKASH_NUMBER", "").strip(),
         nagad_number=os.getenv("NAGAD_NUMBER", "").strip(),
         usdt_trc20_address=os.getenv("USDT_TRC20_ADDRESS", "").strip(),
+        usdt_bep20_address=os.getenv("USDT_BEP20_ADDRESS", "").strip(),
         support_username=os.getenv("SUPPORT_USERNAME", "").strip().lstrip("@"),
         default_lang=lang,
         timezone=tz,

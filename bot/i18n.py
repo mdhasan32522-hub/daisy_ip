@@ -47,6 +47,10 @@ TEXTS: dict[str, dict[str, str]] = {
             "💎 <b>USDT (TRC20)</b>\nAddress: <code>{target}</code>\n\n"
             "⚠️ Send USDT on the TRON (TRC20) network only.\nThen type the deposit value in {currency}:"
         ),
+        "pay_usdt_bep20": (
+            "💎 <b>USDT (BEP20)</b>\nAddress: <code>{target}</code>\n\n"
+            "⚠️ Send USDT on the BNB Smart Chain (BEP20) network only.\nThen type the deposit value in {currency}:"
+        ),
         "method_unavailable": "❌ This payment method is currently unavailable.",
         "ask_trx": "🧾 Now send the Transaction ID (TrxID / TxHash):",
         "bad_amount": "❌ Invalid amount. Send a number only, e.g. 500 or 250.50",
@@ -119,6 +123,10 @@ TEXTS: dict[str, dict[str, str]] = {
         "pay_usdt": (
             "💎 <b>USDT (TRC20)</b>\nঠিকানা: <code>{target}</code>\n\n"
             "⚠️ শুধুমাত্র TRON (TRC20) নেটওয়ার্কে USDT পাঠান।\nতারপর জমার পরিমাণ {currency}-তে লিখুন:"
+        ),
+        "pay_usdt_bep20": (
+            "💎 <b>USDT (BEP20)</b>\nঠিকানা: <code>{target}</code>\n\n"
+            "⚠️ শুধুমাত্র BNB Smart Chain (BEP20) নেটওয়ার্কে USDT পাঠান।\nতারপর জমার পরিমাণ {currency}-তে লিখুন:"
         ),
         "method_unavailable": "❌ এই পেমেন্ট মেথডটি এখন বন্ধ আছে।",
         "ask_trx": "🧾 এখন ট্রানজেকশন আইডি (TrxID / TxHash) পাঠান:",

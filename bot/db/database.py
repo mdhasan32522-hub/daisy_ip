@@ -57,7 +57,7 @@ CREATE INDEX IF NOT EXISTS ix_proxies_expiry ON proxies(status, expires_at);
 CREATE TABLE IF NOT EXISTS deposits (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id        INTEGER NOT NULL REFERENCES users(id),
-    method         TEXT    NOT NULL CHECK (method IN ('bkash', 'nagad', 'usdt')),
+    method         TEXT    NOT NULL CHECK (method IN ('bkash', 'nagad', 'usdt', 'usdt_bep20')),
     amount         INTEGER NOT NULL CHECK (amount > 0),
     trx_id         TEXT    NOT NULL UNIQUE,
     status         TEXT    NOT NULL DEFAULT 'pending'
