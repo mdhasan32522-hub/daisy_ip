@@ -45,6 +45,7 @@ from bot.states import (
     UserLookupSG,
 )
 from bot.utils import (
+    apply_markup,
     fmt_dt,
     fmt_money,
     h,
@@ -644,6 +645,37 @@ async def provider_balance(cb: CallbackQuery, provider: ProviderClient) -> None:
         f"Account: {h(me.get('nickname'))} (id {h(me.get('id_user'))})",
         back_to_panel(),
     )
+
+
+@router.callback_query(Adm.filter(F.action == "rawprice"))
+async def raw_price(cb: CallbackQuery, db: Database, config: Config, provider: ProviderClient) -> None:
+    await cb.answer()
+    if not provider.enabled:
+        await safe_edit(cb.message, "⚠️ PROVIDER_API_KEY is not set in ENV_FILE.", back_to_panel())
+        return
+    products = [p for p in await queries.list_products(db) if p.get("source") == "api"]
+    markup = await queries.get_markup(db)
+    lines = [
+        "🔎 <b>Raw price</b>",
+        f"Markup: <b>{format(markup.normalize(), 'f')}%</b>",
+        "",
+    ]
+    for p in products[:30]:
+        hours, score = int(p["duration_hours"]), int(p["max_score"])
+        provider._price_cache.pop((hours, score), None)  # always ask the provider for a fresh price
+        head = f"#{p['id']} {h(p['name'])} ({hours}h, score ≤ {score})"
+        try:
+            base = await provider.price(hours, score)
+        except ProviderError as exc:
+            lines.append(f"{head}\n   ❌ <code>{h(exc.msg)}</code>")
+            continue
+        sell = apply_markup(base, markup)
+        lines.append(
+            f"{head}\n   Provider: <b>{base} USD</b> → Customer: <b>{fmt_money(sell, config.currency)}</b>"
+        )
+    if not products:
+        lines.append("— no API products —")
+    await safe_edit(cb.message, "\n".join(lines)[:4000], back_to_panel())
 
 
 # ================= broadcast =================
