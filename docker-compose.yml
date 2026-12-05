@@ -1,0 +1,9 @@
+services:
+  proxybot:
+    build: .
+    container_name: proxybot
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs

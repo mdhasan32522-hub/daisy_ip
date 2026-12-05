@@ -1,0 +1,100 @@
+"""Configuration loaded from environment / .env file."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from dotenv import load_dotenv
+
+
+def _bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _int(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    return int(raw) if raw else default
+
+
+def _float(name: str, default: float) -> float:
+    raw = os.getenv(name, "").strip()
+    return float(raw) if raw else default
+
+
+@dataclass(frozen=True)
+class Config:
+    bot_token: str
+    admin_ids: frozenset[int]
+    currency: str
+    bkash_number: str
+    nagad_number: str
+    usdt_trc20_address: str
+    support_username: str
+    default_lang: str
+    timezone: str
+    db_path: str
+    log_file: str
+    log_level: str
+    proxy_check_enabled: bool
+    proxy_check_url: str
+    proxy_check_timeout: int
+    max_proxy_checks: int
+    rate_limit_seconds: float
+
+    def payment_target(self, method: str) -> str:
+        return {
+            "bkash": self.bkash_number,
+            "nagad": self.nagad_number,
+            "usdt": self.usdt_trc20_address,
+        }.get(method, "")
+
+
+def load_config() -> Config:
+    load_dotenv()
+
+    token = os.getenv("BOT_TOKEN", "").strip()
+    if not token:
+        raise RuntimeError("BOT_TOKEN is not set (see .env.example)")
+
+    admin_ids: set[int] = set()
+    for part in os.getenv("ADMIN_IDS", "").replace(" ", "").split(","):
+        if part:
+            if not part.lstrip("-").isdigit():
+                raise RuntimeError(f"ADMIN_IDS contains a non-numeric value: {part!r}")
+            admin_ids.add(int(part))
+    if not admin_ids:
+        raise RuntimeError("ADMIN_IDS is empty - add at least one Telegram user ID")
+
+    tz = os.getenv("TIMEZONE", "Asia/Dhaka").strip() or "Asia/Dhaka"
+    try:
+        ZoneInfo(tz)
+    except ZoneInfoNotFoundError as exc:
+        raise RuntimeError(f"Unknown TIMEZONE: {tz}") from exc
+
+    lang = os.getenv("DEFAULT_LANG", "bn").strip().lower()
+    if lang not in {"bn", "en"}:
+        lang = "bn"
+
+    return Config(
+        bot_token=token,
+        admin_ids=frozenset(admin_ids),
+        currency=os.getenv("CURRENCY", "BDT").strip() or "BDT",
+        bkash_number=os.getenv("BKASH_NUMBER", "").strip(),
+        nagad_number=os.getenv("NAGAD_NUMBER", "").strip(),
+        usdt_trc20_address=os.getenv("USDT_TRC20_ADDRESS", "").strip(),
+        support_username=os.getenv("SUPPORT_USERNAME", "").strip().lstrip("@"),
+        default_lang=lang,
+        timezone=tz,
+        db_path=os.getenv("DB_PATH", "data/bot.db").strip(),
+        log_file=os.getenv("LOG_FILE", "logs/bot.log").strip(),
+        log_level=os.getenv("LOG_LEVEL", "INFO").strip().upper(),
+        proxy_check_enabled=_bool("PROXY_CHECK_ENABLED", True),
+        proxy_check_url=os.getenv("PROXY_CHECK_URL", "http://api.ipify.org?format=json").strip(),
+        proxy_check_timeout=_int("PROXY_CHECK_TIMEOUT", 10),
+        max_proxy_checks=max(1, _int("MAX_PROXY_CHECKS", 5)),
+        rate_limit_seconds=_float("RATE_LIMIT_SECONDS", 0.7),
+    )

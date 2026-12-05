@@ -1,0 +1,22 @@
+[Unit]
+Description=Telegram SOCKS5 Proxy Store Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=proxybot
+Group=proxybot
+WorkingDirectory=/opt/proxybot
+EnvironmentFile=/opt/proxybot/.env
+ExecStart=/opt/proxybot/venv/bin/python main.py
+Restart=always
+RestartSec=5
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/proxybot/data /opt/proxybot/logs
+
+[Install]
+WantedBy=multi-user.target
