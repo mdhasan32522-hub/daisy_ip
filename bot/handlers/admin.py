@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlparse
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
@@ -25,6 +27,7 @@ from bot.keyboards.admin import (
     deposit_kb,
     product_edit_kb,
     products_list_kb,
+    provider_add_kb,
     skip_kb,
     source_kb,
     type_kb,
@@ -40,6 +43,7 @@ from bot.states import (
     BroadcastSG,
     EditProductSG,
     MarkupSG,
+    ProviderCheckSG,
     RejectSG,
     UploadSG,
     UserLookupSG,
@@ -676,6 +680,99 @@ async def raw_price(cb: CallbackQuery, db: Database, config: Config, provider: P
     if not products:
         lines.append("— no API products —")
     await safe_edit(cb.message, "\n".join(lines)[:4000], back_to_panel())
+
+
+# ================= provider api checker =================
+@router.callback_query(Adm.filter(F.action == "provchk"))
+async def provchk_start(cb: CallbackQuery, state: FSMContext) -> None:
+    await cb.answer()
+    await state.clear()
+    await state.set_state(ProviderCheckSG.link)
+    await safe_edit(
+        cb.message,
+        "🧪 <b>Provider api checker</b>\n\nStep 1/2: send the provider's API docs / base link "
+        "(e.g. <code>https://pr.luxurysocks.online/api</code>).",
+        cancel_admin(),
+    )
+
+
+@router.message(ProviderCheckSG.link)
+async def provchk_link(message: Message, state: FSMContext) -> None:
+    link = (message.text or "").strip().rstrip("/")
+    parsed = urlparse(link)
+    if parsed.scheme != "https" or not parsed.netloc or len(link) > 300:
+        await message.answer("❌ Send a valid <code>https://</code> link.", reply_markup=cancel_admin())
+        return
+    await state.update_data(base=link)
+    await state.set_state(ProviderCheckSG.key)
+    await message.answer(
+        "Step 2/2: send the API <b>Key</b>. I will delete your message right after reading it. "
+        "The key is never saved.",
+        reply_markup=cancel_admin(),
+    )
+
+
+@router.message(ProviderCheckSG.key)
+async def provchk_key(message: Message, state: FSMContext) -> None:
+    key = (message.text or "").strip()
+    try:
+        await message.delete()  # do not leave the key in the chat
+    except Exception:  # noqa: BLE001
+        pass
+    if not key or len(key) > 300 or any(c.isspace() for c in key):
+        await message.answer("❌ That does not look like a key. Send it again.", reply_markup=cancel_admin())
+        return
+    data = await state.get_data()
+    base = data["base"]
+    client = ProviderClient(base, key)
+    try:
+        me = await client.me()  # live, read-only: GET /me
+    except ProviderError as exc:
+        await state.clear()
+        await message.answer(
+            f"❌ Check failed for <code>{h(base)}</code>\n<code>{h(exc.msg)}</code>",
+            reply_markup=back_to_panel(),
+        )
+        return
+    me = me if isinstance(me, dict) else {}
+    nickname = str(me.get("nickname") or "")
+    await state.update_data(nickname=nickname)
+    await state.set_state(None)
+    await message.answer(
+        "✅ <b>Key works</b> (read-only call: GET /me)\n\n"
+        f"Link: <code>{h(base)}</code>\n"
+        f"Account: {h(nickname)} (id {h(me.get('id_user'))})\n"
+        f"Balance: <b>{h(me.get('balance'))}</b>\n"
+        f"Registered: {h(me.get('date_reg'))}",
+        reply_markup=provider_add_kb(),
+    )
+
+
+@router.callback_query(Adm.filter(F.action == "provadd"))
+async def provadd(cb: CallbackQuery, state: FSMContext, db: Database) -> None:
+    data = await state.get_data()
+    base = data.get("base")
+    if not base:
+        await cb.answer("Run the checker again", show_alert=True)
+        return
+    try:
+        items = json.loads(await queries.get_setting(db, "provider_list", "[]") or "[]")
+    except ValueError:
+        items = []
+    if any(i.get("base") == base for i in items):
+        await cb.answer("Already in the list", show_alert=True)
+        return
+    items.append({"base": base, "nickname": data.get("nickname", "")})
+    await queries.set_setting(db, "provider_list", json.dumps(items))
+    await state.clear()
+    await cb.answer("Added")
+    await safe_edit(
+        cb.message,
+        f"✅ Added to Provider Lists: <code>{h(base)}</code>\n\n"
+        f"Total providers: {len(items)}\n"
+        "ℹ️ The key is not stored. Put it in ENV_FILE (PROVIDER_API_KEY) to use it.",
+        back_to_panel(),
+    )
 
 
 # ================= broadcast =================

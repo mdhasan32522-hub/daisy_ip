@@ -18,7 +18,8 @@ def admin_menu() -> InlineKeyboardMarkup:
     b.button(text="💹 Markup %", callback_data=Adm(action="markup"))
     b.button(text="🏦 Provider balance", callback_data=Adm(action="provbal"))
     b.button(text="🔎 Raw price", callback_data=Adm(action="rawprice"))
-    b.adjust(1, 1, 2, 2, 1, 1, 2, 1)
+    b.button(text="🧪 Provider api checker", callback_data=Adm(action="provchk"))
+    b.adjust(1, 1, 2, 2, 1, 1, 2, 1, 1)
     return b.as_markup()
 
 
@@ -27,6 +28,14 @@ def source_kb() -> InlineKeyboardMarkup:
     b.button(text="📦 Stock (manual price)", callback_data=AdmSource(source="stock"))
     b.button(text="⚡ API (auto price)", callback_data=AdmSource(source="api"))
     b.button(text="✖️ Cancel", callback_data=Adm(action="cancel"))
+    b.adjust(1)
+    return b.as_markup()
+
+
+def provider_add_kb() -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.button(text="➕ Add to Provider Lists", callback_data=Adm(action="provadd"))
+    b.button(text="⬅️ Admin panel", callback_data=Adm(action="panel"))
     b.adjust(1)
     return b.as_markup()
 

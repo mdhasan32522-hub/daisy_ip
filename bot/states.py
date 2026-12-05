@@ -24,6 +24,11 @@ class MarkupSG(StatesGroup):
     value = State()
 
 
+class ProviderCheckSG(StatesGroup):
+    link = State()
+    key = State()
+
+
 class EditProductSG(StatesGroup):
     value = State()
 
