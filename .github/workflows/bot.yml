@@ -17,11 +17,11 @@ on:
   schedule:
     - cron: "17 * * * *"
 
-# A push (code change) stops the running bot and starts the new code right away.
+# A push or a manual/Claude start stops the running bot and starts the new code right away.
 # Scheduled runs never stop a running bot; they wait in line.
 concurrency:
   group: proxybot
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 permissions:
   contents: read
