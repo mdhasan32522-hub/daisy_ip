@@ -32,8 +32,19 @@ jobs:
           fetch-depth: 1
 
       - uses: anthropics/claude-code-action@v1
+        id: claude
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           claude_args: "--model claude-sonnet-5-5 --max-turns 20"
           # TEMP: show the real error in the log while we debug; remove after it works
           show_full_output: true
+
+      # Puts Claude's real error message on the run's Summary page (Annotations)
+      - name: Show Claude error
+        if: failure() && steps.claude.outputs.execution_file != ''
+        env:
+          EXEC_FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          MSG=$(jq -r '[.[] | select(.type=="result")] | last | .result // "no result text"' "$EXEC_FILE" 2>/dev/null | tr '\n' ' ' | head -c 900)
+          echo "::error title=Claude error::${MSG:-could not read error}"
+          { echo "### Claude error"; echo; echo "$MSG"; } >> "$GITHUB_STEP_SUMMARY"
