@@ -34,4 +34,6 @@ jobs:
       - uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
-          claude_args: "--max-turns 20"
+          claude_args: "--model claude-sonnet-5-5 --max-turns 20"
+          # TEMP: show the real error in the log while we debug; remove after it works
+          show_full_output: true
