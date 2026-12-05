@@ -12,6 +12,16 @@ class AddProductSG(StatesGroup):
     ptype = State()
     duration = State()
     price = State()
+    # API products
+    region = State()
+    city = State()
+    isp = State()
+    hours = State()
+    score = State()
+
+
+class MarkupSG(StatesGroup):
+    value = State()
 
 
 class EditProductSG(StatesGroup):

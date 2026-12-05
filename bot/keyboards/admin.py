@@ -1,7 +1,7 @@
 from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from bot.keyboards.callbacks import Adm, AdmProduct, AdmType, Bcast, DepAction, UserAct
+from bot.keyboards.callbacks import Adm, AdmProduct, AdmSource, AdmType, Bcast, DepAction, UserAct
 from bot.utils import fmt_money
 
 
@@ -15,7 +15,26 @@ def admin_menu() -> InlineKeyboardMarkup:
     b.button(text="📣 Broadcast", callback_data=Adm(action="broadcast"))
     b.button(text="👤 Ban / unban user", callback_data=Adm(action="users"))
     b.button(text="💵 Add / remove balance", callback_data=Adm(action="users"))
-    b.adjust(1, 1, 2, 2, 1, 1)
+    b.button(text="💹 Markup %", callback_data=Adm(action="markup"))
+    b.button(text="🏦 Provider balance", callback_data=Adm(action="provbal"))
+    b.adjust(1, 1, 2, 2, 1, 1, 2)
+    return b.as_markup()
+
+
+def source_kb() -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.button(text="📦 Stock (manual price)", callback_data=AdmSource(source="stock"))
+    b.button(text="⚡ API (auto price)", callback_data=AdmSource(source="api"))
+    b.button(text="✖️ Cancel", callback_data=Adm(action="cancel"))
+    b.adjust(1)
+    return b.as_markup()
+
+
+def skip_kb() -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.button(text="⏭ Skip (any)", callback_data=Adm(action="skip"))
+    b.button(text="✖️ Cancel", callback_data=Adm(action="cancel"))
+    b.adjust(1)
     return b.as_markup()
 
 
@@ -44,8 +63,12 @@ def products_list_kb(products: list[dict], action: str, currency: str) -> Inline
     b = InlineKeyboardBuilder()
     for p in products:
         mark = "🟢" if p["is_active"] else "🔴"
+        if p.get("source") == "api":
+            info = f"⚡API {p['duration_hours']}h ≤{p['max_score']}"
+        else:
+            info = f"{fmt_money(p['price'], currency)} · 📊{p['stock']}"
         b.button(
-            text=f"{mark} #{p['id']} {p['country']} · {p['name']} · {fmt_money(p['price'], currency)} · 📊{p['stock']}",
+            text=f"{mark} #{p['id']} {p['country']} · {p['name']} · {info}",
             callback_data=AdmProduct(action=action, product_id=p["id"]),
         )
     b.button(text="⬅️ Admin panel", callback_data=Adm(action="panel"))
@@ -60,6 +83,14 @@ def product_edit_kb(product: dict) -> InlineKeyboardMarkup:
         text="🔴 Disable" if product["is_active"] else "🟢 Enable",
         callback_data=AdmProduct(action="toggle", product_id=pid),
     )
+    if product.get("source") == "api":
+        b.button(text="⏳ Edit hours", callback_data=AdmProduct(action="hours", product_id=pid))
+        b.button(text="📉 Edit max score", callback_data=AdmProduct(action="score", product_id=pid))
+        b.button(text="📝 Edit name", callback_data=AdmProduct(action="name", product_id=pid))
+        b.button(text="🌍 Edit country", callback_data=AdmProduct(action="country", product_id=pid))
+        b.button(text="⬅️ Products", callback_data=Adm(action="products"))
+        b.adjust(1, 2, 2, 1)
+        return b.as_markup()
     b.button(text="💵 Edit price", callback_data=AdmProduct(action="price", product_id=pid))
     b.button(text="⏳ Edit duration", callback_data=AdmProduct(action="duration", product_id=pid))
     b.button(text="📝 Edit name", callback_data=AdmProduct(action="name", product_id=pid))

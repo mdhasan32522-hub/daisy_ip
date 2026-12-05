@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
 from html import escape
 from zoneinfo import ZoneInfo
 
@@ -45,6 +45,16 @@ def fmt_money(minor: int, currency: str) -> str:
     sign = "-" if minor < 0 else ""
     minor = abs(int(minor))
     return f"{sign}{minor // 100:,}.{minor % 100:02d} {currency}"
+
+
+def price_minor_up(price: Decimal) -> int:
+    """Round a price UP to 2 decimals and return minor units (3.2412 -> 325)."""
+    return int((price * 100).to_integral_value(rounding=ROUND_CEILING))
+
+
+def apply_markup(provider_price: Decimal, markup_pct: Decimal) -> int:
+    """Customer price in minor units = provider price x (1 + markup/100), rounded up."""
+    return price_minor_up(provider_price * (1 + markup_pct / 100))
 
 
 def parse_money(text: str | None) -> int | None:

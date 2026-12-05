@@ -24,10 +24,11 @@ logger = logging.getLogger(__name__)
 class PurchaseError(Exception):
     """code is an i18n key: insufficient | out_of_stock | product_unavailable | refunded"""
 
-    def __init__(self, code: str, dead_count: int = 0) -> None:
+    def __init__(self, code: str, dead_count: int = 0, admin_msg: str | None = None) -> None:
         super().__init__(code)
         self.code = code
         self.dead_count = dead_count
+        self.admin_msg = admin_msg  # if set, the handler sends this (HTML) to the admins
 
 
 @dataclass
@@ -37,6 +38,7 @@ class PurchaseResult:
     proxy: dict
     expires_at: str
     balance: int
+    price: int
 
 
 async def _take_proxy(tx: Tx, product_id: int, user_id: int, sold_at: str, expires_at: str) -> dict | None:
@@ -120,4 +122,4 @@ async def purchase_proxy(
 
     balance = int(await db.fetchval("SELECT balance FROM users WHERE id = ?", (user_id,), default=0))
     logger.info("Order #%s: user=%s product=%s proxy=%s price=%s", order_id, user_id, product_id, proxy["id"], price)
-    return PurchaseResult(order_id, product, proxy, expires_at, balance)
+    return PurchaseResult(order_id, product, proxy, expires_at, balance, price)

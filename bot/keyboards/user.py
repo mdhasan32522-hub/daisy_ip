@@ -44,10 +44,11 @@ def products_kb(lang: str, products: list[dict], currency: str) -> InlineKeyboar
     for p in products:
         stock = p["stock"]
         mark = "🟢" if stock > 0 else "🔴"
-        b.button(
-            text=f"{mark} {p['name']} • {fmt_money(p['price'], currency)} • 📊 {stock}",
-            callback_data=BuyProduct(product_id=p["id"]),
-        )
+        if p.get("source") == "api":  # live from provider: no stock number, price already computed
+            label = f"{mark} {p['name']} • {fmt_money(p['price'], currency)}" if stock > 0 else f"{mark} {p['name']}"
+        else:
+            label = f"{mark} {p['name']} • {fmt_money(p['price'], currency)} • 📊 {stock}"
+        b.button(text=label, callback_data=BuyProduct(product_id=p["id"]))
     b.button(text=t(lang, "btn_back"), callback_data=Menu(action="buy"))
     b.adjust(1)
     return b.as_markup()
@@ -56,7 +57,8 @@ def products_kb(lang: str, products: list[dict], currency: str) -> InlineKeyboar
 def confirm_kb(lang: str, product: dict, can_buy: bool) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     if can_buy:
-        b.button(text=t(lang, "btn_confirm"), callback_data=BuyConfirm(product_id=product["id"]))
+        max_price = int(product["price"]) if product.get("source") == "api" else 0
+        b.button(text=t(lang, "btn_confirm"), callback_data=BuyConfirm(product_id=product["id"], max_price=max_price))
     b.button(text=t(lang, "btn_back"), callback_data=BuyCountry(country=product["country"]))
     b.button(text=t(lang, "btn_home"), callback_data=Menu(action="home"))
     b.adjust(1, 2)

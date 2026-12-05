@@ -22,6 +22,19 @@ TEXTS: dict[str, dict[str, str]] = {
             "📦 <b>{name}</b>\n🌍 Country: {country}\n🔧 Type: {type}\n⏳ Duration: {days} days\n"
             "💵 Price: <b>{price}</b>\n📊 In stock: {stock}\n\n💰 Your balance: {balance}"
         ),
+        "product_details_api": (
+            "📦 <b>{name}</b>\n🌍 Country: {country}\n⏳ Duration: {hours} hours\n"
+            "💵 Price: <b>{price}</b>\n⚡ Instant delivery\n\n💰 Your balance: {balance}"
+        ),
+        "price_changed": (
+            "⚠️ The price for this proxy changed: <b>{old}</b> → <b>{new}</b>.\n"
+            "You have not been charged. Press Confirm to buy at the new price."
+        ),
+        "api_failed": (
+            "⚠️ Sorry, we could not get a proxy right now. You have not been charged "
+            "(or your balance has been refunded). The admin has been notified."
+        ),
+        "api_no_proxy": "❌ No proxy matching this package is available right now. You have not been charged. Please try later.",
         "type_residential": "Residential",
         "type_datacenter": "Datacenter",
         "out_of_stock": "❌ Sorry, this package is out of stock.",
@@ -99,6 +112,19 @@ TEXTS: dict[str, dict[str, str]] = {
             "📦 <b>{name}</b>\n🌍 Страна: {country}\n🔧 Тип: {type}\n⏳ Срок: {days} дн.\n"
             "💵 Цена: <b>{price}</b>\n📊 В наличии: {stock}\n\n💰 Ваш баланс: {balance}"
         ),
+        "product_details_api": (
+            "📦 <b>{name}</b>\n🌍 Страна: {country}\n⏳ Срок: {hours} ч.\n"
+            "💵 Цена: <b>{price}</b>\n⚡ Мгновенная выдача\n\n💰 Ваш баланс: {balance}"
+        ),
+        "price_changed": (
+            "⚠️ Цена на этот прокси изменилась: <b>{old}</b> → <b>{new}</b>.\n"
+            "Средства не списаны. Нажмите «Подтвердить», чтобы купить по новой цене."
+        ),
+        "api_failed": (
+            "⚠️ К сожалению, сейчас не удалось получить прокси. Средства не списаны "
+            "(или возвращены на баланс). Администратор уведомлён."
+        ),
+        "api_no_proxy": "❌ Сейчас нет доступных прокси для этого тарифа. Средства не списаны. Попробуйте позже.",
         "type_residential": "Резидентные",
         "type_datacenter": "Дата-центр",
         "out_of_stock": "❌ К сожалению, этот тариф закончился.",

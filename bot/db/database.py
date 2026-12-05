@@ -78,7 +78,28 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 CREATE INDEX IF NOT EXISTS ix_orders_user    ON orders(user_id);
 CREATE INDEX IF NOT EXISTS ix_orders_created ON orders(created_at);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key    TEXT PRIMARY KEY,
+    value  TEXT NOT NULL
+);
 """
+
+# Columns added after the first release. Applied with ALTER TABLE so old databases keep working.
+MIGRATIONS: dict[str, list[tuple[str, str]]] = {
+    "products": [
+        ("source", "TEXT NOT NULL DEFAULT 'stock'"),  # 'stock' | 'api'
+        ("duration_hours", "INTEGER"),
+        ("max_score", "INTEGER"),
+        ("region", "TEXT"),
+        ("city", "TEXT"),
+        ("isp", "TEXT"),
+    ],
+    "orders": [
+        ("provider_order_id", "INTEGER"),
+        ("cost", "INTEGER"),  # what we paid the provider (minor units); NULL for stock orders
+    ],
+}
 
 
 @dataclass(frozen=True)
@@ -141,6 +162,15 @@ class Database:
         ):
             await self._conn.execute(pragma)
         await self._conn.executescript(SCHEMA)
+        await self._migrate()
+
+    async def _migrate(self) -> None:
+        for table, columns in MIGRATIONS.items():
+            async with self.conn.execute(f"PRAGMA table_info({table})") as cur:
+                existing = {row["name"] for row in await cur.fetchall()}
+            for name, decl in columns:
+                if name not in existing:
+                    await self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
 
     async def close(self) -> None:
         if self._conn is not None:

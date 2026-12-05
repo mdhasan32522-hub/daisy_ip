@@ -19,6 +19,7 @@ from bot.db.database import Database
 from bot.handlers import admin, errors, user
 from bot.middlewares import UserMiddleware
 from bot.services.notify import notify_admins
+from bot.services.provider import ProviderClient
 from bot.services.proxy_checker import ProxyChecker
 from bot.services.reminders import reminder_loop
 from bot.utils import h
@@ -45,7 +46,8 @@ def build_dispatcher(config: Config, db: Database) -> Dispatcher:
     dp = Dispatcher(storage=MemoryStorage())
     dp["config"] = config
     dp["db"] = db
-    dp["checker"] = ProxyChecker(config.proxy_check_enabled, config.proxy_check_url, config.proxy_check_timeout)
+    dp["provider"] = ProviderClient(config.provider_api_base, config.provider_api_key, config.provider_timeout)
+    dp["checker"] =ProxyChecker(config.proxy_check_enabled, config.proxy_check_url, config.proxy_check_timeout)
 
     mw = UserMiddleware(db, config)
     dp.message.outer_middleware(mw)

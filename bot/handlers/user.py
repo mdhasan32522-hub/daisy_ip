@@ -1,6 +1,7 @@
 """User-facing handlers: menu, buying, balance, deposits, orders, support."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 
@@ -26,8 +27,10 @@ from bot.keyboards.user import (
     products_kb,
 )
 from bot.services.notify import notify_admins
+from bot.services.provider import ProviderClient
 from bot.services.proxy_checker import ProxyChecker
 from bot.services.purchase import PurchaseError, purchase_proxy
+from bot.services.purchase_api import PriceChanged, list_price, purchase_api_proxy
 from bot.states import DepositSG
 from bot.utils import fmt_dt, fmt_money, h, now_db, parse_money, proxy_line, proxy_url
 
@@ -136,10 +139,20 @@ async def cb_buy(cb: CallbackQuery, db: Database, lang: str) -> None:
 
 
 @router.callback_query(BuyCountry.filter())
-async def cb_country(cb: CallbackQuery, callback_data: BuyCountry, db: Database, lang: str, config: Config) -> None:
+async def cb_country(
+    cb: CallbackQuery, callback_data: BuyCountry, db: Database, lang: str, config: Config, provider: ProviderClient
+) -> None:
     await cb.answer()
     products = await queries.products_by_country(db, callback_data.country)
-    if not products:
+    api_products = [p for p in products if p["source"] == "api"]
+    if api_products:
+        # live price = provider price x markup (provider price cached 5 min). No price -> shown as unavailable.
+        prices = await asyncio.gather(*(list_price(db, provider, p) for p in api_products))
+        for p, price in zip(api_products, prices):
+            p["price"] = price or 0
+            p["stock"] = 1 if price else 0
+        products.sort(key=lambda p: (p["price"] == 0, p["price"]))
+    if not products or (api_products and not provider.enabled and len(api_products) == len(products)):
         await safe_edit(cb.message, t(lang, "no_products"), home_kb(lang))
         return
     await safe_edit(
@@ -151,12 +164,38 @@ async def cb_country(cb: CallbackQuery, callback_data: BuyCountry, db: Database,
 
 @router.callback_query(BuyProduct.filter())
 async def cb_product(
-    cb: CallbackQuery, callback_data: BuyProduct, db: Database, db_user: dict, lang: str, config: Config
+    cb: CallbackQuery,
+    callback_data: BuyProduct,
+    db: Database,
+    db_user: dict,
+    lang: str,
+    config: Config,
+    provider: ProviderClient,
 ) -> None:
     await cb.answer()
     p = await queries.get_product(db, callback_data.product_id)
     if not p or not p["is_active"]:
         await safe_edit(cb.message, t(lang, "product_unavailable"), home_kb(lang))
+        return
+    if p["source"] == "api":
+        price = await list_price(db, provider, p)
+        if not price:
+            await safe_edit(cb.message, t(lang, "product_unavailable"), home_kb(lang))
+            return
+        p["price"] = price
+        text = t(
+            lang,
+            "product_details_api",
+            name=h(p["name"]),
+            country=h(p["country"]),
+            hours=p["duration_hours"],
+            price=fmt_money(price, config.currency),
+            balance=fmt_money(db_user["balance"], config.currency),
+        )
+        can_buy = db_user["balance"] >= price
+        if not can_buy:
+            text += "\n\n" + t(lang, "insufficient")
+        await safe_edit(cb.message, text, confirm_kb(lang, p, can_buy))
         return
     text = t(
         lang,
@@ -187,6 +226,7 @@ async def cb_confirm(
     lang: str,
     config: Config,
     checker: ProxyChecker,
+    provider: ProviderClient,
 ) -> None:
     uid = cb.from_user.id
     if uid in _in_flight:
@@ -196,11 +236,34 @@ async def cb_confirm(
     try:
         await cb.answer()
         await safe_edit(cb.message, t(lang, "checking"))
+        product = await queries.get_product(db, callback_data.product_id)
+        is_api = bool(product and product["source"] == "api")
         try:
-            res = await purchase_proxy(db, checker, db_user["id"], callback_data.product_id, config.max_proxy_checks)
+            if is_api:
+                res = await purchase_api_proxy(
+                    db, provider, checker, db_user["id"], callback_data.product_id,
+                    callback_data.max_price, config.max_proxy_checks,
+                )
+            else:
+                res = await purchase_proxy(
+                    db, checker, db_user["id"], callback_data.product_id, config.max_proxy_checks
+                )
+        except PriceChanged as pc:
+            cur = config.currency
+            text = t(
+                lang, "price_changed", old=fmt_money(callback_data.max_price, cur), new=fmt_money(pc.new_price, cur)
+            )
+            fresh = await queries.get_user_by_tg(db, uid)
+            can_buy = bool(fresh and fresh["balance"] >= pc.new_price)
+            if not can_buy:
+                text += "\n\n" + t(lang, "insufficient")
+            await safe_edit(cb.message, text, confirm_kb(lang, {**product, "price": pc.new_price}, can_buy))
+            return
         except PurchaseError as err:
             await safe_edit(cb.message, t(lang, err.code), home_kb(lang))
-            if err.code == "refunded":
+            if err.admin_msg:
+                await notify_admins(bot, config.admin_ids, err.admin_msg)
+            elif err.code == "refunded":
                 p = await queries.get_product(db, callback_data.product_id)
                 await notify_admins(
                     bot,
@@ -221,6 +284,22 @@ async def cb_confirm(
             balance=fmt_money(res.balance, config.currency),
         )
         await safe_edit(cb.message, text, home_kb(lang))
+
+        cur = config.currency
+        who = f"@{h(db_user['username'])}" if db_user.get("username") else "no username"
+        sale = (
+            f"🛒 <b>New sale — order #{res.order_id}</b>\n"
+            f"Product: {h(res.product['name'])}\nUser: <code>{uid}</code> ({who})\n"
+        )
+        if is_api:
+            sale += (
+                f"Provider order: <code>{res.provider_order_id}</code>\n"
+                f"Bought for: {fmt_money(res.cost, cur)}\nSold for: <b>{fmt_money(res.price, cur)}</b>\n"
+                f"Profit: <b>{fmt_money(res.price - res.cost, cur)}</b>"
+            )
+        else:
+            sale += f"Sold for: <b>{fmt_money(res.price, cur)}</b>"
+        await notify_admins(bot, config.admin_ids, sale)
     finally:
         _in_flight.discard(uid)
 

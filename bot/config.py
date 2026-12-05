@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
@@ -45,6 +45,9 @@ class Config:
     proxy_check_timeout: int
     max_proxy_checks: int
     rate_limit_seconds: float
+    provider_api_base: str = "https://pr.luxurysocks.online/api"
+    provider_api_key: str = field(default="", repr=False)  # secret: never log
+    provider_timeout: int = 20
 
     def payment_target(self, method: str) -> str:
         return {
@@ -100,4 +103,9 @@ def load_config() -> Config:
         proxy_check_timeout=_int("PROXY_CHECK_TIMEOUT", 10),
         max_proxy_checks=max(1, _int("MAX_PROXY_CHECKS", 5)),
         rate_limit_seconds=_float("RATE_LIMIT_SECONDS", 0.7),
+        provider_api_base=(
+            os.getenv("PROVIDER_API_BASE", "").strip().rstrip("/") or "https://pr.luxurysocks.online/api"
+        ),
+        provider_api_key=os.getenv("PROVIDER_API_KEY", "").strip(),
+        provider_timeout=max(5, _int("PROVIDER_TIMEOUT", 20)),
     )

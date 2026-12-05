@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+from decimal import Decimal, InvalidOperation
 
 from bot.db.database import Database
 from bot.utils import now_db
@@ -112,7 +113,28 @@ async def create_product(
         return int(res.lastrowid or 0)
 
 
-_EDITABLE = {"name", "country", "price", "duration_days"}
+async def create_api_product(
+    db: Database,
+    name: str,
+    country: str,
+    region: str,
+    city: str,
+    isp: str,
+    hours: int,
+    max_score: int,
+) -> int:
+    """API product: price is computed from the provider price x markup, so `price` is only a placeholder."""
+    async with db.transaction() as tx:
+        res = await tx.execute(
+            "INSERT INTO products (name, country, type, duration_days, price, is_active, source, "
+            "duration_hours, max_score, region, city, isp) "
+            "VALUES (?, ?, 'residential', ?, 1, 1, 'api', ?, ?, ?, ?, ?)",
+            (name, country, max(1, -(-hours // 24)), hours, max_score, region or None, city or None, isp or None),
+        )
+        return int(res.lastrowid or 0)
+
+
+_EDITABLE = {"name", "country", "price", "duration_days", "duration_hours", "max_score"}
 
 
 async def update_product(db: Database, product_id: int, field: str, value: object) -> None:
@@ -127,6 +149,36 @@ async def toggle_product(db: Database, product_id: int) -> None:
         await tx.execute(
             "UPDATE products SET is_active = 1 - is_active WHERE id = ?", (product_id,)
         )
+
+
+# ======================= settings =======================
+DEFAULT_MARKUP = Decimal("225")
+
+
+async def get_setting(db: Database, key: str, default: str | None = None) -> str | None:
+    return await db.fetchval("SELECT value FROM settings WHERE key = ?", (key,), default=default)
+
+
+async def set_setting(db: Database, key: str, value: str) -> None:
+    async with db.transaction() as tx:
+        await tx.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+
+
+async def get_markup(db: Database) -> Decimal:
+    raw = await get_setting(db, "markup_percent")
+    try:
+        value = Decimal(raw) if raw is not None else DEFAULT_MARKUP
+    except InvalidOperation:
+        return DEFAULT_MARKUP
+    return value if value.is_finite() and value >= 0 else DEFAULT_MARKUP
+
+
+async def set_markup(db: Database, value: Decimal) -> None:
+    await set_setting(db, "markup_percent", format(value.normalize(), "f"))
 
 
 # ======================= stock =======================
@@ -256,7 +308,9 @@ async def general_stats(db: Database) -> dict:
         "(SELECT COALESCE(SUM(balance), 0) FROM users) AS balances, "
         "(SELECT COUNT(*) FROM deposits WHERE status = 'pending') AS pending, "
         "(SELECT COUNT(*) FROM orders) AS orders_all, "
-        "(SELECT COALESCE(SUM(price), 0) FROM orders) AS revenue_all"
+        "(SELECT COALESCE(SUM(price), 0) FROM orders) AS revenue_all, "
+        "(SELECT COALESCE(SUM(price - cost), 0) FROM orders WHERE cost IS NOT NULL) AS profit_all, "
+        "(SELECT COUNT(*) FROM orders WHERE cost IS NOT NULL) AS api_orders"
     )
     assert row is not None
     return row

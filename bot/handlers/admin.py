@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
@@ -24,17 +25,21 @@ from bot.keyboards.admin import (
     deposit_kb,
     product_edit_kb,
     products_list_kb,
+    skip_kb,
+    source_kb,
     type_kb,
     user_card_kb,
 )
-from bot.keyboards.callbacks import Adm, AdmProduct, AdmType, Bcast, DepAction, UserAct
+from bot.keyboards.callbacks import Adm, AdmProduct, AdmSource, AdmType, Bcast, DepAction, UserAct
 from bot.middlewares import IsAdmin
 from bot.services.notify import safe_send
+from bot.services.provider import ProviderClient, ProviderError
 from bot.states import (
     AddProductSG,
     BalanceSG,
     BroadcastSG,
     EditProductSG,
+    MarkupSG,
     RejectSG,
     UploadSG,
     UserLookupSG,
@@ -89,8 +94,28 @@ async def cb_panel(cb: CallbackQuery, state: FSMContext) -> None:
 @router.callback_query(Adm.filter(F.action == "add"))
 async def add_start(cb: CallbackQuery, state: FSMContext) -> None:
     await cb.answer()
+    await state.clear()
+    await safe_edit(
+        cb.message,
+        "➕ <b>New product</b>\n\nChoose the product kind:\n"
+        "📦 <b>Stock</b> — you upload proxies and set the price by hand.\n"
+        "⚡ <b>API</b> — the bot buys from the provider when a customer orders; price = provider price × markup.",
+        source_kb(),
+    )
+
+
+@router.callback_query(AdmSource.filter())
+async def add_source(cb: CallbackQuery, callback_data: AdmSource, state: FSMContext) -> None:
+    await cb.answer()
+    source = "api" if callback_data.source == "api" else "stock"
     await state.set_state(AddProductSG.name)
-    await safe_edit(cb.message, "➕ <b>New product</b>\n\nSend the product name (e.g. <i>USA Residential 30d</i>):", cancel_admin())
+    await state.update_data(source=source)
+    example = "US Sticky 24h" if source == "api" else "USA Residential 30d"
+    await safe_edit(
+        cb.message,
+        f"➕ <b>New {source.upper()} product</b>\n\nSend the product name (e.g. <i>{example}</i>):",
+        cancel_admin(),
+    )
 
 
 @router.message(AddProductSG.name)
@@ -112,8 +137,91 @@ async def add_country(message: Message, state: FSMContext) -> None:
         await message.answer("❌ Country must be short (≤20 chars) and must not contain ':'.", reply_markup=cancel_admin())
         return
     await state.update_data(country=country)
+    if (await state.get_data()).get("source") == "api":
+        await state.set_state(AddProductSG.region)
+        await message.answer(
+            "📍 Send the <b>region/state</b> (exact provider spelling), or skip:", reply_markup=skip_kb()
+        )
+        return
     await state.set_state(AddProductSG.ptype)
     await message.answer("🔧 Choose the proxy type:", reply_markup=type_kb())
+
+
+# ---- API product: optional filters, hours, max score ----
+_API_FILTER_STEPS = {
+    "region": (AddProductSG.city, "🏙 Send the <b>city</b> (exact provider spelling), or skip:"),
+    "city": (AddProductSG.isp, "📡 Send the <b>ISP</b> (exact provider spelling), or skip:"),
+    "isp": (AddProductSG.hours, "⏳ Send the duration in <b>hours</b> (e.g. 24):"),
+}
+
+
+async def _api_filter_done(target: Message, state: FSMContext, field: str, value: str) -> None:
+    await state.update_data(**{field: value})
+    nxt, prompt = _API_FILTER_STEPS[field]
+    await state.set_state(nxt)
+    await target.answer(prompt, reply_markup=cancel_admin() if nxt == AddProductSG.hours else skip_kb())
+
+
+@router.callback_query(Adm.filter(F.action == "skip"), StateFilter(AddProductSG.region, AddProductSG.city, AddProductSG.isp))
+async def api_filter_skip(cb: CallbackQuery, state: FSMContext) -> None:
+    await cb.answer()
+    field = (await state.get_state() or "").rsplit(":", 1)[-1]
+    if field in _API_FILTER_STEPS and cb.message:
+        await _api_filter_done(cb.message, state, field, "")
+
+
+@router.message(StateFilter(AddProductSG.region, AddProductSG.city, AddProductSG.isp))
+async def api_filter_value(message: Message, state: FSMContext) -> None:
+    value = (message.text or "").strip()
+    field = (await state.get_state() or "").rsplit(":", 1)[-1]
+    if not value or len(value) > 80:
+        await message.answer("❌ Send 1–80 characters, or press Skip.", reply_markup=skip_kb())
+        return
+    await _api_filter_done(message, state, field, value)
+
+
+@router.message(AddProductSG.hours)
+async def api_hours(message: Message, state: FSMContext) -> None:
+    hours = parse_int(message.text)
+    if hours is None or not 1 <= hours <= 8760:
+        await message.answer("❌ Send a whole number of hours between 1 and 8760.", reply_markup=cancel_admin())
+        return
+    await state.update_data(hours=hours)
+    await state.set_state(AddProductSG.score)
+    await message.answer("📉 Send the <b>maximum ipqualityscore</b> (0–100, lower = better, e.g. 30):", reply_markup=cancel_admin())
+
+
+@router.message(AddProductSG.score)
+async def api_score(message: Message, state: FSMContext, db: Database, config: Config, provider: ProviderClient) -> None:
+    score = parse_int(message.text)
+    if score is None or not 0 <= score <= 100:
+        await message.answer("❌ Send a whole number between 0 and 100.", reply_markup=cancel_admin())
+        return
+    d = await state.get_data()
+    await state.clear()
+    pid = await queries.create_api_product(
+        db, d["name"], d["country"], d.get("region", ""), d.get("city", ""), d.get("isp", ""), d["hours"], score
+    )
+    logger.info("Admin %s created API product #%s", message.from_user.id, pid)
+    p = await queries.get_product(db, pid)
+    text = f"✅ API product created:\n\n{_product_text(p, config.currency)}"
+    # quick sanity check against the provider so wrong spelling is noticed immediately
+    if provider.enabled:
+        try:
+            found = await provider.search(
+                country=p["country"], region=p["region"] or "", city=p["city"] or "", isp=p["isp"] or "", limit=100
+            )
+            ok = sum(1 for r in found if r.get("ipqualityscore") is not None and int(r["ipqualityscore"]) <= score)
+            text += (
+                f"\n\n🔎 Provider check: {ok} matching proxies now (first 100 results)."
+                if ok
+                else "\n\n⚠️ Provider has <b>no matching proxy</b> right now. Check the spelling of country/region/city/ISP."
+            )
+        except ProviderError as exc:
+            text += f"\n\n⚠️ Could not check the provider: <code>{h(exc.msg)}</code>"
+    else:
+        text += "\n\n⚠️ PROVIDER_API_KEY is not set, so this product stays hidden from customers."
+    await message.answer(text, reply_markup=admin_menu())
 
 
 @router.callback_query(AddProductSG.ptype, AdmType.filter())
@@ -165,6 +273,15 @@ async def products_list(cb: CallbackQuery, state: FSMContext, db: Database, conf
 
 
 def _product_text(p: dict, currency: str) -> str:
+    if p.get("source") == "api":
+        filters = " · ".join(f"{k}: {h(p[k])}" for k in ("region", "city", "isp") if p.get(k)) or "no extra filters"
+        return (
+            f"⚡ <b>#{p['id']} {h(p['name'])}</b> (API)\n"
+            f"🌍 {h(p['country'])} · {filters}\n"
+            f"⏳ {p['duration_hours']} hours · 📉 score ≤ {p['max_score']}\n"
+            f"💵 Price: automatic (provider price × markup)\n"
+            f"Status: {'🟢 active' if p['is_active'] else '🔴 disabled'}"
+        )
     return (
         f"📦 <b>#{p['id']} {h(p['name'])}</b>\n"
         f"🌍 {h(p['country'])} · 🔧 {p['type']}\n"
@@ -199,6 +316,8 @@ async def product_toggle(cb: CallbackQuery, callback_data: AdmProduct, db: Datab
 _EDIT_PROMPTS = {
     "price": ("price", "💵 Send the new price ({currency}):"),
     "duration": ("duration_days", "⏳ Send the new duration in days:"),
+    "hours": ("duration_hours", "⏳ Send the new duration in hours:"),
+    "score": ("max_score", "📉 Send the new maximum ipqualityscore (0–100):"),
     "name": ("name", "📝 Send the new name (max 60 chars):"),
     "country": ("country", "🌍 Send the new country (max 20 chars):"),
 }
@@ -228,6 +347,17 @@ async def product_edit_value(message: Message, state: FSMContext, db: Database, 
         value = parse_int(raw)
         if value is None or not 1 <= value <= 3650:
             await message.answer("❌ Send 1–3650.", reply_markup=cancel_admin())
+            return
+    elif field == "duration_hours":
+        value = parse_int(raw)
+        if value is None or not 1 <= value <= 8760:
+            await message.answer("❌ Send 1–8760.", reply_markup=cancel_admin())
+            return
+        await queries.update_product(db, pid, "duration_days", max(1, -(-value // 24)))
+    elif field == "max_score":
+        value = parse_int(raw)
+        if value is None or not 0 <= value <= 100:
+            await message.answer("❌ Send 0–100.", reply_markup=cancel_admin())
             return
     elif field == "name":
         if _invalid_text_field(raw, 60):
@@ -263,6 +393,9 @@ async def upload_start(cb: CallbackQuery, callback_data: AdmProduct, state: FSMC
     p = await queries.get_product(db, callback_data.product_id)
     if not p:
         await cb.answer("Not found", show_alert=True)
+        return
+    if p.get("source") == "api":
+        await cb.answer("API products have no stock — the bot buys proxies live.", show_alert=True)
         return
     await cb.answer()
     await state.set_state(UploadSG.data)
@@ -436,6 +569,7 @@ async def stats(cb: CallbackQuery, db: Database, config: Config) -> None:
         f"7 days: {d7[0]} sales · {fmt_money(d7[1], cur)}",
         f"30 days: {d30[0]} sales · {fmt_money(d30[1], cur)}",
         f"All time: {g['orders_all']} sales · {fmt_money(g['revenue_all'], cur)}",
+        f"💹 Total profit (API sales, {g['api_orders']} orders): <b>{fmt_money(g['profit_all'], cur)}</b>",
         "",
         f"👥 Users: {g['users']} (banned {g['banned']})",
         f"💰 User balances held: {fmt_money(g['balances'], cur)}",
@@ -455,6 +589,61 @@ async def stats(cb: CallbackQuery, db: Database, config: Config) -> None:
     if len(text) > 4000:
         text = text[:3990] + "\n…"
     await safe_edit(cb.message, text, back_to_panel())
+
+
+# ================= markup / provider balance =================
+@router.callback_query(Adm.filter(F.action == "markup"))
+async def markup_start(cb: CallbackQuery, state: FSMContext, db: Database) -> None:
+    await cb.answer()
+    markup = await queries.get_markup(db)
+    mult = (1 + markup / 100).normalize()
+    await state.set_state(MarkupSG.value)
+    await safe_edit(
+        cb.message,
+        f"💹 <b>Markup</b>\n\nCurrent markup: <b>{format(markup.normalize(), 'f')}%</b> "
+        f"(customer price = provider price × {format(mult, 'f')}).\n\n"
+        "Send the new markup in % (e.g. <code>225</code>). It applies to all API products immediately.",
+        cancel_admin(),
+    )
+
+
+@router.message(MarkupSG.value)
+async def markup_value(message: Message, state: FSMContext, db: Database) -> None:
+    raw = (message.text or "").strip().replace(",", ".").rstrip("%")
+    try:
+        value = Decimal(raw)
+    except InvalidOperation:
+        value = Decimal(-1)
+    if not value.is_finite() or not 0 <= value <= 10000:
+        await message.answer("❌ Send a number between 0 and 10000 (0 = sell at provider price).", reply_markup=cancel_admin())
+        return
+    await queries.set_markup(db, value)
+    await state.clear()
+    logger.info("Admin %s set markup to %s%%", message.from_user.id, value)
+    await message.answer(
+        f"✅ Markup is now <b>{format(value.normalize(), 'f')}%</b> "
+        f"(price = provider price × {format((1 + value / 100).normalize(), 'f')}).",
+        reply_markup=admin_menu(),
+    )
+
+
+@router.callback_query(Adm.filter(F.action == "provbal"))
+async def provider_balance(cb: CallbackQuery, provider: ProviderClient) -> None:
+    await cb.answer()
+    if not provider.enabled:
+        await safe_edit(cb.message, "⚠️ PROVIDER_API_KEY is not set in ENV_FILE.", back_to_panel())
+        return
+    try:
+        me = await provider.me()
+    except ProviderError as exc:
+        await safe_edit(cb.message, f"❌ Provider error: <code>{h(exc.msg)}</code>", back_to_panel())
+        return
+    await safe_edit(
+        cb.message,
+        f"🏦 <b>Provider balance</b>\n\nBalance: <b>{h(me.get('balance'))} USD</b>\n"
+        f"Account: {h(me.get('nickname'))} (id {h(me.get('id_user'))})",
+        back_to_panel(),
+    )
 
 
 # ================= broadcast =================

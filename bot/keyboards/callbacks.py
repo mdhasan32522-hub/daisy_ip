@@ -16,6 +16,7 @@ class BuyProduct(CallbackData, prefix="bp"):
 
 class BuyConfirm(CallbackData, prefix="bk"):
     product_id: int
+    max_price: int = 0  # API products: the price (minor units) the customer saw and accepted
 
 
 class DepMethod(CallbackData, prefix="dm"):
@@ -34,6 +35,10 @@ class AdmProduct(CallbackData, prefix="ap"):
 
 class AdmType(CallbackData, prefix="at"):
     ptype: str  # residential | datacenter
+
+
+class AdmSource(CallbackData, prefix="as"):
+    source: str  # stock | api
 
 
 class DepAction(CallbackData, prefix="da"):
