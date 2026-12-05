@@ -54,13 +54,22 @@ jobs:
           COMMENT: ${{ github.event.comment.body }}
         run: |
           gh issue comment "$ISSUE" --body "⏳ কাজ শুরু করেছি… ([লগ]($RUN_URL))"
-          if [ -n "$COMMENT" ]; then REQ="$COMMENT"; else REQ="$TITLE"$'\n\n'"$BODY"; fi
+          # Whole issue: title, description and every comment, so Claude keeps the full context
+          gh issue view "$ISSUE" --json title,body,comments --jq '"TITLE: \(.title)\n\nDESCRIPTION (from the owner):\n\(.body)\n\nCOMMENTS (oldest first):\n" + ([.comments[] | "[\(.author.login)]:\n\(.body)"] | join("\n\n---\n\n"))' > /tmp/issue.txt
+          REQ=$(tail -c 80000 /tmp/issue.txt)
+          if [ -n "$COMMENT" ]; then LATEST="$COMMENT"; else LATEST="$TITLE"$'\n\n'"$BODY"; fi
           PROMPT="You are working in this repository (read CLAUDE.md first and follow it).
-          The owner wrote this request in GitHub issue #$ISSUE:
+          Below is the full GitHub issue #$ISSUE conversation. The DESCRIPTION holds the owner's main
+          requirements and any API details; earlier comments hold your questions and the owner's answers.
+          Comments by github-actions are your own earlier replies.
 
           $REQ
 
+          ===== LATEST MESSAGE FROM THE OWNER (act on this, using all context above) =====
+          $LATEST
+
           Do what is asked. If it is only a question, answer it and change nothing.
+          Do not ask again for information that is already in the description or comments.
           If you change code, run: python -m compileall -q bot main.py
           Finish with a short reply to the owner in simple Bengali saying what you did."
           set +e
