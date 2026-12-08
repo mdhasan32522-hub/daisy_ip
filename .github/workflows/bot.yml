@@ -1,0 +1,113 @@
+# Runs the bot on GitHub Actions (no VPS).
+# - Each run lasts ~5h45m, then the bot stops cleanly and the next run starts.
+# - The hourly schedule keeps one run waiting in line, so a new run starts right after the old one ends.
+# - Every push to main restarts the bot with the new code (database is saved first).
+# - The database (data/bot.db) is kept between runs in the Actions cache, encrypted with the DB_KEY secret.
+#
+# Secrets needed (Settings → Secrets and variables → Actions):
+#   ENV_FILE – the full content of your .env file (BOT_TOKEN, ADMIN_IDS, payment numbers...)
+#   DB_KEY   – any long random password; used to encrypt the saved database. Never change it.
+
+name: Run bot
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 * * * *"
+
+# A push or a manual/Claude start stops the running bot and starts the new code right away.
+# Scheduled runs never stop a running bot; they wait in line.
+concurrency:
+  group: proxybot
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install requirements
+        run: pip install -r requirements.txt
+
+      - name: Write .env from secret
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          PROVIDER_API_BASE: ${{ secrets.PROVIDER_API_BASE }}
+          PROVIDER_EMAIL: ${{ secrets.PROVIDER_EMAIL }}
+          PROVIDER_PASSWORD: ${{ secrets.PROVIDER_PASSWORD }}
+          PROVIDER_TOKEN: ${{ secrets.PROVIDER_TOKEN }}
+          PROVIDER_UNIT_COST: ${{ secrets.PROVIDER_UNIT_COST }}
+          PROVIDER_CUSTOM_HOST: ${{ secrets.PROVIDER_CUSTOM_HOST }}
+          AI_GATEWAY_BASE: ${{ secrets.AI_GATEWAY_BASE }}
+          AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
+          AI_GATEWAY_MODEL: ${{ secrets.AI_GATEWAY_MODEL }}
+        run: |
+          if [ -z "$ENV_FILE" ]; then echo "ENV_FILE secret is missing"; exit 1; fi
+          printf '%s\n' "$ENV_FILE" > .env
+          [ -n "$PROVIDER_API_BASE" ] && printf '\nPROVIDER_API_BASE=%s\n' "$PROVIDER_API_BASE" >> .env
+          [ -n "$PROVIDER_EMAIL" ] && printf '\nPROVIDER_EMAIL=%s\n' "$PROVIDER_EMAIL" >> .env
+          [ -n "$PROVIDER_PASSWORD" ] && printf '\nPROVIDER_PASSWORD=%s\n' "$PROVIDER_PASSWORD" >> .env
+          [ -n "$PROVIDER_TOKEN" ] && printf '\nPROVIDER_TOKEN=%s\n' "$PROVIDER_TOKEN" >> .env
+          [ -n "$PROVIDER_UNIT_COST" ] && printf '\nPROVIDER_UNIT_COST=%s\n' "$PROVIDER_UNIT_COST" >> .env
+          [ -n "$PROVIDER_CUSTOM_HOST" ] && printf '\nPROVIDER_CUSTOM_HOST=%s\n' "$PROVIDER_CUSTOM_HOST" >> .env
+          [ -n "$AI_GATEWAY_BASE" ] && printf '\nAI_GATEWAY_BASE=%s\n' "$AI_GATEWAY_BASE" >> .env
+          [ -n "$AI_GATEWAY_API_KEY" ] && printf '\nAI_GATEWAY_API_KEY=%s\n' "$AI_GATEWAY_API_KEY" >> .env
+          [ -n "$AI_GATEWAY_MODEL" ] && printf '\nAI_GATEWAY_MODEL=%s\n' "$AI_GATEWAY_MODEL" >> .env
+          true
+
+      - name: Restore saved database
+        uses: actions/cache/restore@v4
+        with:
+          path: db-backup.enc
+          key: proxybot-db-${{ github.run_id }}
+          restore-keys: proxybot-db-
+
+      - name: Decrypt database
+        env:
+          DB_KEY: ${{ secrets.DB_KEY }}
+        run: |
+          if [ -z "$DB_KEY" ]; then echo "DB_KEY secret is missing"; exit 1; fi
+          mkdir -p data
+          if [ -f db-backup.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -pass env:DB_KEY -in db-backup.enc -out data/bot.db
+            echo "Database restored"
+          else
+            echo "No saved database yet - starting fresh"
+          fi
+          touch .db_ok
+
+      - name: Run bot (about 5h45m)
+        env:
+          LOG_LEVEL: WARNING
+          DB_PATH: data/bot.db
+        run: timeout -s INT -k 120 345m python main.py || true
+
+      - name: Encrypt database
+        if: always()
+        env:
+          DB_KEY: ${{ secrets.DB_KEY }}
+        run: |
+          if [ -f .db_ok ] && [ -f data/bot.db ]; then
+            python -c "import sqlite3; c=sqlite3.connect('data/bot.db'); c.execute('PRAGMA wal_checkpoint(TRUNCATE)'); c.close()"
+            openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:DB_KEY -in data/bot.db -out db-backup.enc
+          fi
+
+      - name: Save database
+        if: always() && hashFiles('db-backup.enc') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: db-backup.enc
+          key: proxybot-db-${{ github.run_id }}-${{ github.run_attempt }}

@@ -1,0 +1,116 @@
+# Claude in GitHub: write "@claude <what to change>" in an Issue (title/body) or an Issue comment.
+# Runs `claude -p` with the ANTHROPIC_API_KEY secret (Console credits, billed as Agent SDK usage).
+# Only the repo owner can trigger it. Changes are checked, pushed to main, and the bot restarts.
+
+name: Claude
+
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: claude-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  claude:
+    if: |
+      github.actor == github.repository_owner && !github.event.issue.pull_request && (
+        (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude'))) ||
+        (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude'))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      issues: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ github.event.issue.number }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Claude
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Ask Claude
+        id: ask
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TITLE: ${{ github.event.issue.title }}
+          BODY: ${{ github.event.issue.body }}
+          COMMENT: ${{ github.event.comment.body }}
+        run: |
+          gh issue comment "$ISSUE" --body "⏳ কাজ শুরু করেছি… ([লগ]($RUN_URL))"
+          # Whole issue: title, description and every comment, so Claude keeps the full context
+          gh issue view "$ISSUE" --json title,body,comments --jq '"TITLE: \(.title)\n\nDESCRIPTION (from the owner):\n\(.body)\n\nCOMMENTS (oldest first):\n" + ([.comments[] | "[\(.author.login)]:\n\(.body)"] | join("\n\n---\n\n"))' > /tmp/issue.txt
+          REQ=$(tail -c 80000 /tmp/issue.txt)
+          if [ -n "$COMMENT" ]; then LATEST="$COMMENT"; else LATEST="$TITLE"$'\n\n'"$BODY"; fi
+          PROMPT="You are working in this repository (read CLAUDE.md first and follow it).
+          Below is the full GitHub issue #$ISSUE conversation. The DESCRIPTION holds the owner's main
+          requirements and any API details; earlier comments hold your questions and the owner's answers.
+          Comments by github-actions are your own earlier replies.
+
+          $REQ
+
+          ===== LATEST MESSAGE FROM THE OWNER (act on this, using all context above) =====
+          $LATEST
+
+          Do what is asked. If it is only a question, answer it and change nothing.
+          Do not ask again for information that is already in the description or comments.
+          If you change code, run: python -m compileall -q bot main.py
+          Finish with a short reply to the owner in simple Bengali saying what you did."
+          set +e
+          claude -p "$PROMPT" \
+            --model claude-sonnet-5-5 \
+            --max-turns 120 \
+            --permission-mode acceptEdits \
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(python -m compileall:*),Bash(git diff:*),Bash(git status:*)" \
+            > /tmp/reply.md 2> /tmp/claude-err.txt
+          CODE=$?
+          set -e
+          if [ $CODE -ne 0 ] || [ ! -s /tmp/reply.md ]; then
+            { echo "❌ Claude কাজ করতে পারেনি:"; echo; echo '```'; tail -c 1500 /tmp/claude-err.txt; tail -c 1500 /tmp/reply.md; echo '```'; } > /tmp/fail.md
+            mv /tmp/fail.md /tmp/reply.md
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check and publish changes
+        if: steps.ask.outputs.failed != 'true'
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No code changes."
+            exit 0
+          fi
+          if ! python -m compileall -q bot main.py; then
+            { echo; echo "⚠️ নতুন কোডে ভুল পাওয়া গেছে, তাই বটে আপডেট করা হয়নি।"; } >> /tmp/reply.md
+            exit 0
+          fi
+          find . -name __pycache__ -prune -exec rm -rf {} +
+          git config user.name "claude[bot]"
+          git config user.email "claude[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Claude: changes for issue #$ISSUE"
+          git push origin HEAD:main
+          # pushes made with the workflow token don't trigger other workflows, so restart the bot directly
+          gh workflow run bot.yml --ref main
+          { echo; echo "✅ বটে আপডেট পাঠানো হয়েছে, ১-২ মিনিটের মধ্যে নতুন কোডে চালু হবে।"; } >> /tmp/reply.md
+
+      - name: Reply on the issue
+        if: always()
+        run: |
+          [ -s /tmp/reply.md ] || echo "❌ কিছু একটা সমস্যা হয়েছে। লগ: $RUN_URL" > /tmp/reply.md
+          head -c 60000 /tmp/reply.md > /tmp/reply-short.md
+          gh issue comment "$ISSUE" --body-file /tmp/reply-short.md
