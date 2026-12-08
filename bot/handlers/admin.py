@@ -734,10 +734,10 @@ async def provider_sync_now(
         await safe_edit(cb.message, f"❌ Sync failed: <code>{h(res.get('error'))}</code>", back_to_panel())
         return
     lines = [
-        "✅ <b>Provider & AI Catalog Sync Complete</b>",
+        "✅ <b>Provider & AI Catalog Sync Complete (USA)</b>",
         f"🕒 Synced: {fmt_dt(res['synced_at'], config.timezone)}",
         f"📦 Quota: <b>{res['quota']} IPs</b> · Balance: <b>{h(res['balance'])} USD</b>",
-        f"🌍 Live locations: <b>{res['locations_count']}</b>",
+        f"🇺🇸 USA Inventory: <b>{'✅ Available' if res.get('us_available') else '❌ Unavailable'}</b>",
         f"💵 Base cost: <b>{res['base_cost']} USD</b> → Sell: <b>{res['sell_price']}</b>",
     ]
     if res["disabled_now"]:
@@ -746,8 +746,8 @@ async def provider_sync_now(
         lines.append(f"🟢 Auto-restored: {', '.join(f'#{i}' for i in res['enabled_now'])}")
     if res["ai_summary"]:
         lines.append(f"🤖 AI note: {h(res['ai_summary'])}")
-    if res["recommended_countries"]:
-        lines.append(f"💡 Suggested new locations: <code>{', '.join(res['recommended_countries'])}</code>")
+    if res.get("recommended_us_states"):
+        lines.append(f"💡 Suggested US states: <code>{', '.join(res['recommended_us_states'])}</code>")
     await safe_edit(cb.message, "\n".join(lines), back_to_panel())
 
 
@@ -961,11 +961,12 @@ async def _render_ai_control(db: Database, config: Config, ai_matcher: AiMatcher
     ]
     if last.get("synced_at"):
         lines.append(f"Last sync: {fmt_dt(last['synced_at'], config.timezone)}")
-        lines.append(f"Last quota: <b>{last.get('quota', '?')} IPs</b> · Locations: <b>{last.get('locations_count', '?')}</b>")
+        us_badge = "✅ Available" if last.get("us_available", True) else "❌ Unavailable"
+        lines.append(f"Last quota: <b>{last.get('quota', '?')} IPs</b> · 🇺🇸 USA: <b>{us_badge}</b>")
         if last.get("ai_summary"):
             lines.append(f"Last AI note: {h(last['ai_summary'])}")
-        if last.get("recommended_countries"):
-            lines.append(f"Suggested markets: <code>{', '.join(last['recommended_countries'])}</code>")
+        if last.get("recommended_us_states"):
+            lines.append(f"Suggested US states: <code>{', '.join(last['recommended_us_states'])}</code>")
     return "\n".join(lines), ai_control_kb(ai_flag)
 
 

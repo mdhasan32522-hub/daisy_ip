@@ -109,18 +109,19 @@ async def sync_catalog_once(
     markup = await queries.get_markup(db)
     sell_minor = apply_markup(base_cost if isinstance(base_cost, Decimal) else Decimal(str(base_cost)), markup)
 
+    us_available = (not live_codes) or ("US" in live_codes)
     summary = {
         "ok": True,
         "synced_at": now_str,
         "quota": quota,
         "balance": balance,
-        "locations_count": len(live_locs),
+        "us_available": us_available,
         "base_cost": str(base_cost),
         "sell_price": fmt_money(sell_minor, config.currency),
         "disabled_now": disabled_now,
         "enabled_now": enabled_now,
         "ai_summary": (ai_review or {}).get("summary", ""),
-        "recommended_countries": (ai_review or {}).get("recommended_countries", []),
+        "recommended_us_states": (ai_review or {}).get("recommended_us_states", []),
     }
 
     await queries.set_setting(db, _KEY_LAST_SYNC, now_str)
@@ -128,15 +129,15 @@ async def sync_catalog_once(
     await queries.set_setting(db, _KEY_LAST_SUMMARY, json.dumps(summary, ensure_ascii=False))
 
     logger.info(
-        "Catalog sync complete: quota=%s locs=%s base=%s disabled=%s enabled=%s",
-        quota, len(live_locs), base_cost, disabled_now, enabled_now,
+        "Catalog sync complete: quota=%s us_available=%s base=%s disabled=%s enabled=%s",
+        quota, us_available, base_cost, disabled_now, enabled_now,
     )
 
     if notify:
         lines = [
-            "🔄 <b>Provider & AI Catalog Sync</b>",
+            "🔄 <b>Provider & AI Catalog Sync (USA)</b>",
             f"📦 Quota: <b>{quota} IPs</b> · Balance: <b>{h(balance)} USD</b>",
-            f"🌍 Live locations: <b>{len(live_locs)}</b>",
+            f"🇺🇸 USA Inventory: <b>{'✅ Available' if us_available else '❌ Unavailable'}</b>",
             f"💵 Base cost: <b>{base_cost} USD</b> → Sell: <b>{summary['sell_price']}</b>",
         ]
         if disabled_now:
@@ -145,8 +146,8 @@ async def sync_catalog_once(
             lines.append(f"🟢 Auto-restored: {', '.join(f'#{i}' for i in enabled_now)}")
         if summary["ai_summary"]:
             lines.append(f"🤖 AI note: {h(summary['ai_summary'])}")
-        if summary["recommended_countries"]:
-            lines.append(f"💡 Suggested new locations: <code>{', '.join(summary['recommended_countries'])}</code>")
+        if summary["recommended_us_states"]:
+            lines.append(f"💡 Suggested US states: <code>{', '.join(summary['recommended_us_states'])}</code>")
         if quota <= 5:
             lines.append("🚨 <b>Low provider quota — please top up soon!</b>")
         await notify_admins(bot, config.admin_ids, "\n".join(lines))

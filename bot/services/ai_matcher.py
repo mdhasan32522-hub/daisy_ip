@@ -22,6 +22,16 @@ logger = logging.getLogger(__name__)
 
 _JSON_BLOCK_RE = re.compile(r"\{.*\}", re.S)
 
+_US_STATE_CODES = frozenset(
+    {
+        "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA",
+        "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD",
+        "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ",
+        "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC",
+        "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY", "DC",
+    }
+)
+
 
 @dataclass(frozen=True)
 class AiSuggestion:
@@ -60,17 +70,20 @@ def _compact_locations(locations: list[dict]) -> list[dict]:
 
 
 def _deterministic_alternatives(failed_product: dict, products: list[dict], limit: int = 3) -> list[int]:
-    """Fallback ranking when AI Gateway is disabled or times out."""
+    """Fallback ranking when AI Gateway is disabled or times out (US-only focus)."""
     failed_id = int(failed_product["id"])
-    failed_cc = normalize_country_code(str(failed_product.get("country") or ""))
-    candidates = [p for p in products if int(p["id"]) != failed_id and int(p.get("stock") or 0) > 0]
+    candidates = [
+        p
+        for p in products
+        if int(p["id"]) != failed_id
+        and int(p.get("stock") or 0) > 0
+        and normalize_country_code(str(p.get("country") or "")) == "US"
+    ]
 
-    def _rank(p: dict) -> tuple[int, int, int]:
-        cc = normalize_country_code(str(p.get("country") or ""))
-        same_country = 0 if (failed_cc and cc == failed_cc) else 1
+    def _rank(p: dict) -> tuple[int, int]:
         no_state_filter = 0 if not (p.get("region") or "") else 1
         price = int(p.get("price") or 0)
-        return (same_country, no_state_filter, price)
+        return (no_state_filter, price)
 
     candidates.sort(key=_rank)
     return [int(p["id"]) for p in candidates[:limit]]
@@ -152,29 +165,34 @@ class AiMatcher:
         if not self.enabled or not products or not user_text.strip():
             return None
 
-        valid_ids = {int(p["id"]) for p in products if int(p.get("stock") or 0) > 0}
+        us_products = [
+            p
+            for p in products
+            if int(p.get("stock") or 0) > 0 and normalize_country_code(str(p.get("country") or "")) == "US"
+        ]
+        valid_ids = {int(p["id"]) for p in us_products}
         if not valid_ids:
             return None
 
         lang_name = "Russian" if lang == "ru" else "English"
         system_prompt = (
-            "You are a proxy shop routing assistant. Given a customer's message, the shop's REAL available "
-            "products list, and the provider's live locations, decide:\n"
+            "You are a USA-only proxy shop routing assistant. This shop ONLY sells United States (US) proxies. "
+            "NEVER suggest or mention any country outside the United States.\n"
+            "Given a customer's message and the shop's REAL available US products list:\n"
             "1) Is the message asking to find/buy a proxy? (set is_proxy_request=false for greetings or unrelated chat)\n"
-            "2) If a city is mentioned (e.g., Los Angeles, Miami, London), map it to the matching country/state.\n"
-            "3) Pick exact_product_id ONLY if an available product exactly matches the requested country/state/location.\n"
-            "4) Otherwise pick up to 3 closest available product IDs from the provided products list in suggested_product_ids.\n"
+            "2) If a US city is mentioned (e.g., Los Angeles, Miami, Chicago, Houston), map it to the matching US state.\n"
+            "3) Pick exact_product_id ONLY if an available US product matches the requested US state/location.\n"
+            "4) Otherwise pick up to 3 closest available US product IDs from available_products in suggested_product_ids.\n"
             "5) Write a very short 1-sentence reason in "
             f"{lang_name} (no HTML tags, max 140 chars).\n"
             "NEVER invent product IDs. Reply with JSON ONLY:\n"
             '{"is_proxy_request": true, "exact_product_id": null, "suggested_product_ids": [1, 2], "reason": "..."}'
         )
+        us_locs = [loc for loc in live_locations if loc.get("code") == "US"]
         user_payload = {
             "customer_message": user_text[:300],
-            "available_products": _compact_products(
-                [p for p in products if int(p["id"]) in valid_ids], currency
-            ),
-            "provider_live_locations": _compact_locations(live_locations),
+            "available_products": _compact_products(us_products, currency),
+            "provider_live_locations": _compact_locations(us_locs),
         }
         parsed = await self._chat_json(system_prompt, json.dumps(user_payload, ensure_ascii=False))
         if not parsed:
@@ -215,7 +233,13 @@ class AiMatcher:
         """When an exact location-filtered proxy is unavailable at the provider, recommend the
         closest real available products (AI-powered with deterministic fallback)."""
         failed_id = int(failed_product["id"])
-        valid_products = [p for p in products if int(p["id"]) != failed_id and int(p.get("stock") or 0) > 0]
+        valid_products = [
+            p
+            for p in products
+            if int(p["id"]) != failed_id
+            and int(p.get("stock") or 0) > 0
+            and normalize_country_code(str(p.get("country") or "")) == "US"
+        ]
         valid_ids = {int(p["id"]) for p in valid_products}
 
         if not valid_ids:
@@ -224,23 +248,24 @@ class AiMatcher:
         if self.enabled:
             lang_name = "Russian" if lang == "ru" else "English"
             system_prompt = (
-                "A customer tried to buy a proxy for a specific location, but that exact location is "
-                "currently unavailable at the upstream provider. Pick up to 3 closest REAL alternatives "
-                "from available_products (prefer same country or nearby region/state). "
+                "A customer tried to buy a US proxy for a specific state/location, but that exact location is "
+                "currently unavailable. This shop ONLY sells United States (US) proxies — NEVER suggest any other country. "
+                "Pick up to 3 closest REAL US alternatives from available_products (prefer nearby US states or random US). "
                 f"Write a short 1-sentence helpful note in {lang_name} (no HTML tags, max 140 chars). "
                 "NEVER invent IDs. Reply with JSON ONLY:\n"
                 '{"suggested_product_ids": [2, 3], "reason": "..."}'
             )
+            us_locs = [loc for loc in live_locations if loc.get("code") == "US"]
             user_payload = {
                 "unavailable_product": {
                     "id": failed_id,
                     "name": str(failed_product.get("name") or ""),
-                    "country": str(failed_product.get("country") or ""),
-                    "country_code": normalize_country_code(str(failed_product.get("country") or "")),
+                    "country": "US",
+                    "country_code": "US",
                     "state": normalize_state_code(str(failed_product.get("region") or "")),
                 },
                 "available_products": _compact_products(valid_products, currency),
-                "provider_live_locations": _compact_locations(live_locations),
+                "provider_live_locations": _compact_locations(us_locs),
             }
             parsed = await self._chat_json(system_prompt, json.dumps(user_payload, ensure_ascii=False))
             if parsed:
@@ -285,49 +310,51 @@ class AiMatcher:
         quota: int,
         base_cost: str,
     ) -> dict[str, Any] | None:
-        """Ask the AI gateway during periodic catalog sync to summarize stock health and suggest
-        top high-demand available countries not yet listed in the shop."""
+        """Ask the AI gateway during periodic catalog sync to summarize USA stock health and
+        optionally suggest high-demand US states not yet listed (NEVER non-US countries)."""
         if not self.enabled:
             return None
+        us_available = any(loc.get("code") == "US" for loc in live_locations)
+        us_products = [
+            {
+                "id": int(p["id"]),
+                "name": str(p["name"]),
+                "state": normalize_state_code(str(p.get("region") or "")),
+                "active": bool(p.get("is_active")),
+            }
+            for p in api_products[:40]
+            if normalize_country_code(str(p.get("country") or "")) == "US"
+        ]
+        existing_states = {p["state"] for p in us_products if p["state"]}
+
         system_prompt = (
-            "You are an automated proxy catalog sync agent. "
-            "Review the provider's live quota, live base cost, live available locations, and the shop's current API products. "
+            "You are an automated proxy catalog sync agent for a USA-ONLY proxy shop. "
+            "NEVER suggest or mention any country other than the United States (US). "
+            "Review the US provider quota, base cost, US availability, and current US API products. "
             "Reply with JSON ONLY:\n"
-            '{"summary": "short 1-sentence health note (max 150 chars)", '
-            '"recommended_countries": ["GB", "DE", "CA"]}\n'
-            "In recommended_countries, pick up to 3 HIGH-DEMAND Tier-1 proxy markets (e.g. US, GB, CA, DE, NL, FR, AU, JP, SG) "
-            "that exist in live_locations and are NOT already in shop_api_products."
+            '{"summary": "short 1-sentence USA stock health note (max 150 chars)", '
+            '"recommended_us_states": ["CA", "NY", "TX"]}\n'
+            "In recommended_us_states, suggest up to 3 high-demand 2-letter US state codes (e.g. CA, NY, TX, FL, IL, WA, GA, NJ) "
+            "that are NOT already in existing_us_states."
         )
         payload = {
             "provider_quota_ips": int(quota),
             "base_cost_usd": str(base_cost),
-            "shop_api_products": [
-                {
-                    "id": int(p["id"]),
-                    "name": str(p["name"]),
-                    "country_code": normalize_country_code(str(p.get("country") or "")),
-                    "state": normalize_state_code(str(p.get("region") or "")),
-                    "active": bool(p.get("is_active")),
-                }
-                for p in api_products[:40]
-            ],
-            "live_locations_count": len(live_locations),
-            "featured_locations": [loc["code"] for loc in live_locations if loc.get("weight", 1) == 0][:30],
-            "all_live_locations": [loc["code"] for loc in live_locations],
+            "us_available": us_available,
+            "shop_us_api_products": us_products,
+            "existing_us_states": sorted(existing_states),
         }
         parsed = await self._chat_json(system_prompt, json.dumps(payload, ensure_ascii=False))
         if not parsed:
             return None
-        live_codes = {loc["code"] for loc in live_locations}
-        existing_codes = {normalize_country_code(str(p.get("country") or "")) for p in api_products}
         recs: list[str] = []
-        for code in parsed.get("recommended_countries") or []:
-            c = str(code).strip().upper()
-            if c in live_codes and c not in existing_codes and c not in recs:
-                recs.append(c)
+        for code in parsed.get("recommended_us_states") or []:
+            st = str(code).strip().upper()
+            if st in _US_STATE_CODES and st not in existing_states and st not in recs:
+                recs.append(st)
             if len(recs) >= 3:
                 break
         return {
             "summary": str(parsed.get("summary") or "").strip()[:180],
-            "recommended_countries": recs,
+            "recommended_us_states": recs,
         }

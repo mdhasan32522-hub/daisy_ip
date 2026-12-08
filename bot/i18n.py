@@ -30,26 +30,26 @@ TEXTS: dict[str, dict[str, str]] = {
         "btn_search_again": "🔄 Search Again",
         "btn_browse_all": "🛒 Browse All",
         "smart_find_prompt": (
-            "🤖 <b>Smart Proxy Finder</b>\n\n"
-            "Type any location you need — country, state, or city:\n"
+            "🤖 <b>Smart Proxy Finder (USA)</b>\n\n"
+            "Type any US state or city you need:\n"
             "• <code>US California 24h</code>\n"
             "• <code>Miami</code> or <code>New York</code>\n"
-            "• <code>UK</code> / <code>Germany</code>\n\n"
-            "Or tap a quick location below 👇"
+            "• <code>Texas</code> / <code>Chicago</code>\n\n"
+            "Or tap a quick US location below 👇"
         ),
         "smart_find_no_quick": (
-            "🤖 <b>Smart Proxy Finder</b>\n\n"
-            "Type any location you need — country, state, or city:\n"
+            "🤖 <b>Smart Proxy Finder (USA)</b>\n\n"
+            "Type any US state or city you need:\n"
             "• <code>US California 24h</code>\n"
             "• <code>Miami</code> or <code>New York</code>\n"
-            "• <code>UK</code> / <code>Germany</code>"
+            "• <code>Texas</code> / <code>Chicago</code>"
         ),
         "ai_searching": "🤖 Checking live inventory for <b>{query}</b>…",
         "ai_exact_found": "✨ <b>Exact Match Available</b>",
-        "ai_smart_suggestions": "🤖 <b>Closest Available Options</b>\n{note}",
+        "ai_smart_suggestions": "🤖 <b>Closest Available US Options</b>\n{note}",
         "ai_no_match": (
-            "🔍 I couldn't find an active proxy matching <b>{query}</b> right now.\n\n"
-            "Try typing another country/state (e.g. <code>US</code>, <code>UK</code>) or browse all packages below:"
+            "🔍 I couldn't find an active US proxy matching <b>{query}</b> right now.\n\n"
+            "Try typing another US state/city (e.g. <code>CA</code>, <code>NY</code>, <code>Texas</code>) or browse all packages below:"
         ),
         "ai_alternatives_header": (
             "❌ Exact location is currently unavailable at the provider. You have not been charged.\n\n"
@@ -161,26 +161,26 @@ TEXTS: dict[str, dict[str, str]] = {
         "btn_search_again": "🔄 Искать снова",
         "btn_browse_all": "🛒 Все страны",
         "smart_find_prompt": (
-            "🤖 <b>Умный подбор прокси</b>\n\n"
-            "Напишите нужную локацию — страну, штат или город:\n"
+            "🤖 <b>Умный подбор прокси (США)</b>\n\n"
+            "Напишите нужный штат или город США:\n"
             "• <code>US California 24h</code>\n"
             "• <code>Miami</code> или <code>New York</code>\n"
-            "• <code>UK</code> / <code>Germany</code>\n\n"
+            "• <code>Texas</code> / <code>Chicago</code>\n\n"
             "Или выберите быструю локацию ниже 👇"
         ),
         "smart_find_no_quick": (
-            "🤖 <b>Умный подбор прокси</b>\n\n"
-            "Напишите нужную локацию — страну, штат или город:\n"
+            "🤖 <b>Умный подбор прокси (США)</b>\n\n"
+            "Напишите нужный штат или город США:\n"
             "• <code>US California 24h</code>\n"
             "• <code>Miami</code> или <code>New York</code>\n"
-            "• <code>UK</code> / <code>Germany</code>"
+            "• <code>Texas</code> / <code>Chicago</code>"
         ),
         "ai_searching": "🤖 Проверяем наличие для <b>{query}</b>…",
         "ai_exact_found": "✨ <b>Точное совпадение доступно</b>",
-        "ai_smart_suggestions": "🤖 <b>Ближайшие доступные варианты</b>\n{note}",
+        "ai_smart_suggestions": "🤖 <b>Ближайшие доступные варианты в США</b>\n{note}",
         "ai_no_match": (
-            "🔍 Не удалось найти активный прокси по запросу <b>{query}</b>.\n\n"
-            "Попробуйте другую страну/штат (например, <code>US</code>, <code>UK</code>) или откройте каталог ниже:"
+            "🔍 Не удалось найти активный прокси США по запросу <b>{query}</b>.\n\n"
+            "Попробуйте другой штат/город США (например, <code>CA</code>, <code>NY</code>, <code>Texas</code>) или откройте каталог ниже:"
         ),
         "ai_alternatives_header": (
             "❌ Точная локация сейчас недоступна у провайдера. Средства не списаны.\n\n"

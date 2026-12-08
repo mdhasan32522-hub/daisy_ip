@@ -232,7 +232,11 @@ def _local_text_match(query: str, catalog: list[dict]) -> tuple[int | None, list
     q = query.strip().upper()
     if not q:
         return None, []
-    avail = [p for p in catalog if int(p.get("stock") or 0) > 0]
+    avail = [
+        p
+        for p in catalog
+        if int(p.get("stock") or 0) > 0 and normalize_country_code(str(p.get("country") or "")) == "US"
+    ]
     if not avail:
         return None, []
     tokens = {tok for tok in re.split(r"[^A-Z0-9]+", q) if tok}
