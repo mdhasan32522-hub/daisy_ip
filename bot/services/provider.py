@@ -208,11 +208,11 @@ class ProviderClient:
         self._token = token
         return token
 
-    async def _ensure_token(self, *, force_refresh: bool = False) -> str:
-        if self._token and not force_refresh:
+    async def _ensure_token(self, *, stale_token: str | None = None) -> str:
+        if self._token and self._token != stale_token:
             return self._token
         async with self._login_lock:
-            if self._token and not force_refresh:
+            if self._token and self._token != stale_token:
                 return self._token
             return await self._login()
 
@@ -237,8 +237,9 @@ class ProviderClient:
             headers = {"Accept": "application/json"}
             if body is not None:
                 headers["Content-Type"] = "application/json"
+            token = ""
             if auth:
-                token = await self._ensure_token(force_refresh=False)
+                token = await self._ensure_token()
                 headers["Authorization"] = f"Bearer {token}"
 
             try:
@@ -266,7 +267,7 @@ class ProviderClient:
             if not isinstance(payload, dict):
                 if auth and status in {401, 403} and not refreshed and self._email and self._password:
                     refreshed = True
-                    await self._ensure_token(force_refresh=True)
+                    await self._ensure_token(stale_token=token)
                     continue
                 raise ProviderError(f"Provider returned HTTP {status} with an unreadable answer", uncertain=is_write and status >= 500)
 
@@ -277,7 +278,7 @@ class ProviderClient:
                 if auth and not refreshed and self._email and self._password and _is_auth_error(status, code, msg):
                     refreshed = True
                     logger.info("Provider Bearer token expired; refreshing login token")
-                    await self._ensure_token(force_refresh=True)
+                    await self._ensure_token(stale_token=token)
                     continue
                 raise ProviderError(msg, low_balance=_is_low_quota_error(msg))
 

@@ -347,7 +347,7 @@ async def cb_buy(cb: CallbackQuery, state: FSMContext, db: Database, lang: str, 
     await safe_edit(
         cb.message,
         t(lang, "choose_country"),
-        countries_kb(lang, countries, smart_enabled=ai_matcher.enabled),
+        countries_kb(lang, countries, smart_enabled=ai_matcher.enabled and await queries.is_ai_enabled(db)),
     )
 
 
@@ -470,6 +470,9 @@ async def cb_product(
     if not p or not p["is_active"]:
         await safe_edit(cb.message, t(lang, "product_unavailable"), home_kb(lang))
         return
+    if p["stock"] <= 0:
+        await safe_edit(cb.message, t(lang, "out_of_stock"), home_kb(lang))
+        return
     if p["source"] == "api":
         price = await list_price(db, provider, p)
         if not price:
@@ -511,6 +514,9 @@ async def cb_buy_proxy(
     p = await queries.get_product(db, callback_data.product_id)
     if not p or not p["is_active"]:
         await safe_edit(cb.message, t(lang, "product_unavailable"), home_kb(lang))
+        return
+    if p["stock"] <= 0:
+        await safe_edit(cb.message, t(lang, "out_of_stock"), home_kb(lang))
         return
     masked = ""
     chosen_id = int(callback_data.proxy_id)

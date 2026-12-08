@@ -153,6 +153,14 @@ def product_edit_kb(product: dict) -> InlineKeyboardMarkup:
     return b.as_markup()
 
 
+def product_delete_confirm_kb(product_id: int) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.button(text="✅ Yes, delete", callback_data=AdmProduct(action="delok", product_id=product_id))
+    b.button(text="✖️ Cancel", callback_data=AdmProduct(action="view", product_id=product_id))
+    b.adjust(2)
+    return b.as_markup()
+
+
 def deposit_kb(deposit_id: int) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.button(text="✅ Approve", callback_data=DepAction(action="ok", deposit_id=deposit_id))

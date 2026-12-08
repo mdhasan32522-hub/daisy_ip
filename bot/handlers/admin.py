@@ -32,6 +32,7 @@ from bot.keyboards.admin import (
     cancel_admin,
     clean_dead_kb,
     deposit_kb,
+    product_delete_confirm_kb,
     product_edit_kb,
     products_list_kb,
     provider_add_kb,
@@ -220,7 +221,7 @@ async def _finish_api_product(
     else:
         text += "\n\n⚠️ Provider credentials (PROVIDER_API_BASE + PROVIDER_EMAIL/PROVIDER_PASSWORD or PROVIDER_TOKEN) are not configured, so this product stays hidden from customers."
 
-    await target.answer(text, reply_markup=admin_menu())
+    await target.answer(text, reply_markup=await _panel_kb(db))
 
 
 @router.callback_query(Adm.filter(F.action == "skip"), StateFilter(AddProductSG.region))
@@ -275,7 +276,7 @@ async def add_price(message: Message, state: FSMContext, db: Database, config: C
     await message.answer(
         f"✅ Product #{pid} created:\n<b>{h(d['name'])}</b> · {h(d['country'])} · {d['ptype']} · "
         f"{d['duration']} days · {fmt_money(price, config.currency)}\n\nNow use 📤 Upload stock to add proxies.",
-        reply_markup=admin_menu(),
+        reply_markup=await _panel_kb(db),
     )
 
 
@@ -334,7 +335,27 @@ async def product_toggle(cb: CallbackQuery, callback_data: AdmProduct, db: Datab
 
 
 @router.callback_query(AdmProduct.filter(F.action == "delete"))
-async def product_delete(cb: CallbackQuery, callback_data: AdmProduct, db: Database, config: Config) -> None:
+async def product_delete_confirm(cb: CallbackQuery, callback_data: AdmProduct, db: Database) -> None:
+    p = await queries.get_product(db, callback_data.product_id)
+    if not p:
+        await cb.answer("Not found", show_alert=True)
+        return
+    await cb.answer()
+    extra = (
+        f"\nThis will also remove <b>{p['stock']}</b> unsold stock proxies."
+        if p.get("source") != "api" and p.get("stock", 0) > 0
+        else ""
+    )
+    await safe_edit(
+        cb.message,
+        f"⚠️ <b>Delete product #{p['id']} ({h(p['name'])})?</b>{extra}\n\n"
+        "If this product has past orders, it will be disabled instead of permanently deleted.",
+        product_delete_confirm_kb(p["id"]),
+    )
+
+
+@router.callback_query(AdmProduct.filter(F.action == "delok"))
+async def product_delete_exec(cb: CallbackQuery, callback_data: AdmProduct, db: Database, config: Config) -> None:
     p = await queries.get_product(db, callback_data.product_id)
     if not p:
         await cb.answer("Not found", show_alert=True)
@@ -497,7 +518,7 @@ async def upload_data(message: Message, state: FSMContext, bot: Bot, db: Databas
         f"✅ Stock upload for <b>{h(p['name'])}</b>\n"
         f"➕ Added: <b>{added}</b>\n♻️ Skipped duplicates: <b>{skipped}</b>\n⚠️ Invalid lines: <b>{invalid}</b>\n"
         f"📊 Available now: <b>{p['stock']}</b>",
-        reply_markup=admin_menu(),
+        reply_markup=await _panel_kb(db),
     )
 
 
@@ -582,10 +603,10 @@ async def deposit_reject_reason(message: Message, state: FSMContext, bot: Bot, d
     await state.clear()
     dep = await queries.reject_deposit(db, dep_id, reason_db)
     if dep is None:
-        await message.answer("Already processed by another admin.", reply_markup=admin_menu())
+        await message.answer("Already processed by another admin.", reply_markup=await _panel_kb(db))
         return
     logger.info("Admin %s rejected deposit #%s", message.from_user.id, dep_id)
-    await message.answer(f"❌ Deposit #{dep_id} rejected.", reply_markup=admin_menu())
+    await message.answer(f"❌ Deposit #{dep_id} rejected.", reply_markup=await _panel_kb(db))
     await safe_send(
         bot,
         dep["tg_id"],
@@ -672,7 +693,7 @@ async def markup_value(message: Message, state: FSMContext, db: Database) -> Non
     await message.answer(
         f"✅ Markup is now <b>{format(value.normalize(), 'f')}%</b> "
         f"(price = provider price × {format((1 + value / 100).normalize(), 'f')}).",
-        reply_markup=admin_menu(),
+        reply_markup=await _panel_kb(db),
     )
 
 
@@ -1097,7 +1118,7 @@ async def broadcast_confirm(cb: CallbackQuery, callback_data: Bcast, state: FSMC
     await state.clear()
     if callback_data.action != "send":
         await cb.answer("Cancelled")
-        await safe_edit(cb.message, PANEL_TEXT, admin_menu())
+        await safe_edit(cb.message, PANEL_TEXT, await _panel_kb(db))
         return
     await cb.answer("Started")
     targets = await queries.broadcast_targets(db)
@@ -1195,7 +1216,7 @@ async def balance_amount(message: Message, state: FSMContext, bot: Bot, db: Data
     delta = amount * d["sign"]
     new_balance = await queries.adjust_balance(db, d["tg_id"], delta)
     if new_balance is None:
-        await message.answer("❌ Not possible: user not found or balance would go negative.", reply_markup=admin_menu())
+        await message.answer("❌ Not possible: user not found or balance would go negative.", reply_markup=await _panel_kb(db))
         return
     logger.info("Admin %s adjusted balance of %s by %s", message.from_user.id, d["tg_id"], delta)
     u = await queries.get_user_by_tg(db, d["tg_id"])
