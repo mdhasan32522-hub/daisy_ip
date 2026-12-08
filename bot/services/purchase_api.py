@@ -137,7 +137,7 @@ async def purchase_api_proxy(
             raise PurchaseError("insufficient")
 
     # ---- 4. generate from provider, bind & verify with Proxy Guard before delivery ----
-    strict_dns = await queries.is_strict_dns_guard(db, default=checker.strict_dns)
+    guard_mode = await queries.get_proxy_guard_mode(db, default=checker.mode)
     dead = 0
     last_note = ""
     attempts = max(1, min(int(max_checks), 3))  # short-term generation consumes quota -> cap retries safely
@@ -190,7 +190,7 @@ async def purchase_api_proxy(
             )
 
         raw_proxy = proxies[0]
-        guard = await checker.verify_and_bind(raw_proxy, strict_dns=strict_dns, expected_country=cc)
+        guard = await checker.verify_and_bind(raw_proxy, mode=guard_mode, expected_country=cc)
         if not guard.ok:
             dead += 1
             last_note = ", ".join(guard.block_reasons) or "failed Proxy Guard check"

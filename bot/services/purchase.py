@@ -127,13 +127,13 @@ async def purchase_proxy(
         order_id = int(order.lastrowid or 0)
 
     # ---- step 2: verify with Proxy Guard, swap dead/leaking ones ----
-    strict_dns = await queries.is_strict_dns_guard(db, default=checker.strict_dns)
+    guard_mode = await queries.get_proxy_guard_mode(db, default=checker.mode)
     checks = 0
     dead = 0
     guard = ProxyGuardReport(ok=True, dns_action="SKIPPED")
     while True:
         checks += 1
-        guard = await checker.verify_and_bind(proxy, strict_dns=strict_dns)
+        guard = await checker.verify_and_bind(proxy, mode=guard_mode)
         if guard.ok:
             break
         dead += 1

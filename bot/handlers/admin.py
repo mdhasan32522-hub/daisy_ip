@@ -1021,21 +1021,34 @@ async def ai_control_test(cb: CallbackQuery, db: Database, config: Config, ai_ma
     await safe_edit(cb.message, badge + "\n\n" + text, kb)
 
 
+_PG_MODE_DESC = {
+    "balanced": (
+        "🟢 <b>Balanced (Fraud ≤20% Target)</b>\n"
+        "• Blocks: <code>socks5://</code>, 407, dead, local IP/DNS/EDNS leak, wrong country, DNS country mismatch.\n"
+        "• Allows: US residential IPs using US public/carrier DNS (normal home behavior)."
+    ),
+    "low": (
+        "🟡 <b>Low (Zero Local Leak Only)</b>\n"
+        "• Blocks: <code>socks5://</code>, 407, dead, local IP/DNS/EDNS leak, wrong exit country.\n"
+        "• Allows: Anycast/cross-region residential DNS."
+    ),
+    "strict": (
+        "🔒 <b>Strict (100% Hoster Match)</b>\n"
+        "• Fail-closed on all DNS/EDNS hoster mismatches and unverified probes."
+    ),
+}
+
+
 async def _render_proxy_guard(db: Database, checker: ProxyChecker) -> tuple[str, object]:
-    strict = await queries.is_strict_dns_guard(db, default=checker.strict_dns)
-    mode_txt = (
-        "🟢 <b>100% Strict DNS Gate</b> (blocks local leaks, country mismatch, hoster mismatch & unverified probes)"
-        if strict
-        else "🟡 <b>Standard Guard</b> (blocks dead proxies, 407, local IP/DNS/EDNS leaks & country mismatch)"
-    )
+    mode = await queries.get_proxy_guard_mode(db, default=checker.mode)
     text = (
         "🛡️ <b>Proxy Guard Pre-Delivery Gate</b>\n\n"
         f"Pre-delivery check: <b>{'🟢 Enabled' if checker.enabled else '🔴 Disabled'}</b>\n"
-        f"Policy: {mode_txt}\n"
+        f"Active policy: {_PG_MODE_DESC[mode]}\n\n"
         f"DNS probes per order: <b>{checker.dns_probes}</b>\n"
         "Protocol enforcement: <code>socks5h://</code> / <code>http://</code> only (<code>socks5://</code> hard-blocked)"
     )
-    return text, proxy_guard_kb(strict)
+    return text, proxy_guard_kb(mode)
 
 
 @router.callback_query(Adm.filter(F.action == "pguard"))
@@ -1045,13 +1058,14 @@ async def proxy_guard_view(cb: CallbackQuery, db: Database, checker: ProxyChecke
     await safe_edit(cb.message, text, kb)
 
 
-@router.callback_query(Adm.filter(F.action == "pgtoggle"))
-async def proxy_guard_toggle(cb: CallbackQuery, db: Database, checker: ProxyChecker) -> None:
-    cur = await queries.is_strict_dns_guard(db, default=checker.strict_dns)
-    new_val = not cur
-    await queries.set_strict_dns_guard(db, new_val)
-    await cb.answer("100% Strict DNS ON 🟢" if new_val else "Standard Guard 🟡")
-    logger.info("Admin %s set proxy_guard_strict_dns=%s", cb.from_user.id, new_val)
+@router.callback_query(Adm.filter(F.action.in_({"pg_balanced", "pg_low", "pg_strict"})))
+async def proxy_guard_set_mode(
+    cb: CallbackQuery, callback_data: Adm, db: Database, checker: ProxyChecker
+) -> None:
+    new_mode = callback_data.action.replace("pg_", "")
+    await queries.set_proxy_guard_mode(db, new_mode)
+    await cb.answer(f"Mode set: {new_mode} ✅")
+    logger.info("Admin %s set proxy_guard_mode=%s", cb.from_user.id, new_mode)
     text, kb = await _render_proxy_guard(db, checker)
     await safe_edit(cb.message, text, kb)
 
@@ -1083,11 +1097,11 @@ async def proxy_guard_test_run(
         await message.answer("❌ Invalid proxy line.", reply_markup=back_to_panel())
         return
     wait_msg = await message.answer("🛡️ Running Proxy Guard live verification & DNS leak check…")
-    strict = await queries.is_strict_dns_guard(db, default=checker.strict_dns)
-    rep = await checker.verify_raw_line(raw, strict_dns=strict)
+    mode = await queries.get_proxy_guard_mode(db, default=checker.mode)
+    rep = await checker.verify_raw_line(raw, mode=mode)
     verdict = "✅ <b>ALLOW (Passed)</b>" if rep.ok else "🚫 <b>BLOCK (Failed)</b>"
     lines = [
-        f"🛡️ <b>Proxy Guard Report</b> — {verdict}",
+        f"🛡️ <b>Proxy Guard Report</b> ({h(mode)}) — {verdict}",
         f"Protocol: <code>{h(rep.scheme)}</code> · Latency: {rep.latency_ms} ms",
         f"Exit IP: <code>{h(rep.exit_ip_redacted or '-')}</code> · Country: <b>{h(rep.exit_country or '-')}</b>",
     ]
@@ -1095,10 +1109,12 @@ async def proxy_guard_test_run(
         lines.append(f"ISP/ASN: {h(rep.exit_isp or '-')} (AS{rep.exit_asn or '?'})")
     lines.append(f"DNS Gate: <b>{h(rep.dns_action)}</b>")
     if rep.block_reasons:
-        lines.append(f"Reasons: <code>{h(', '.join(rep.block_reasons))}</code>")
-    if rep.troubleshooting:
+        lines.append(f"Blocked by: <code>{h(', '.join(rep.block_reasons))}</code>")
+    if rep.soft_warnings:
+        lines.append(f"Soft notes (allowed in {h(mode)}): <code>{h(', '.join(rep.soft_warnings))}</code>")
+    if rep.troubleshooting and not rep.ok:
         lines.append("\n💡 " + h(rep.troubleshooting[0]))
-    await safe_edit(wait_msg, "\n".join(lines), proxy_guard_kb(strict))
+    await safe_edit(wait_msg, "\n".join(lines), proxy_guard_kb(mode))
 
 
 @router.callback_query(Adm.filter(F.action == "orders"))

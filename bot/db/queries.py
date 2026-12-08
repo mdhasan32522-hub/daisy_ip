@@ -250,15 +250,21 @@ async def set_maintenance(db: Database, enabled: bool) -> None:
     await set_setting(db, "maintenance_mode", "1" if enabled else "0")
 
 
-async def is_strict_dns_guard(db: Database, default: bool = True) -> bool:
-    raw = await get_setting(db, "proxy_guard_strict_dns")
-    if raw is None or raw == "":
-        return default
-    return raw == "1"
+_GUARD_MODES = frozenset({"balanced", "low", "strict"})
 
 
-async def set_strict_dns_guard(db: Database, enabled: bool) -> None:
-    await set_setting(db, "proxy_guard_strict_dns", "1" if enabled else "0")
+async def get_proxy_guard_mode(db: Database, default: str = "balanced") -> str:
+    raw = (await get_setting(db, "proxy_guard_mode") or "").strip().lower()
+    if raw in _GUARD_MODES:
+        return raw
+    return default if default in _GUARD_MODES else "balanced"
+
+
+async def set_proxy_guard_mode(db: Database, mode: str) -> None:
+    val = mode.strip().lower()
+    if val not in _GUARD_MODES:
+        raise ValueError(f"Invalid proxy guard mode: {mode!r}")
+    await set_setting(db, "proxy_guard_mode", val)
 
 
 async def delete_product(db: Database, product_id: int) -> tuple[bool, int]:

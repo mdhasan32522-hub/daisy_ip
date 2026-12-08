@@ -45,7 +45,7 @@ class Config:
     proxy_check_timeout: int
     max_proxy_checks: int
     rate_limit_seconds: float
-    proxy_guard_strict_dns: bool = True
+    proxy_guard_mode: str = "balanced"  # balanced (fraud-safe <=20%) | low | strict
     proxy_guard_dns_probes: int = 2
     # Upstream short-term residential (24h) proxy provider
     provider_api_base: str = ""
@@ -96,6 +96,10 @@ def load_config() -> Config:
     if lang not in {"en", "ru"}:
         lang = "en"
 
+    pg_mode = os.getenv("PROXY_GUARD_MODE", "").strip().lower()
+    if pg_mode not in {"balanced", "low", "strict"}:
+        pg_mode = "strict" if _bool("PROXY_GUARD_STRICT_DNS", False) else "balanced"
+
     return Config(
         bot_token=token,
         admin_ids=frozenset(admin_ids),
@@ -115,7 +119,7 @@ def load_config() -> Config:
         proxy_check_timeout=_int("PROXY_CHECK_TIMEOUT", 12),
         max_proxy_checks=max(1, _int("MAX_PROXY_CHECKS", 5)),
         rate_limit_seconds=_float("RATE_LIMIT_SECONDS", 0.7),
-        proxy_guard_strict_dns=_bool("PROXY_GUARD_STRICT_DNS", True),
+        proxy_guard_mode=pg_mode,
         proxy_guard_dns_probes=max(1, min(_int("PROXY_GUARD_DNS_PROBES", 2), 6)),
         provider_api_base=os.getenv("PROVIDER_API_BASE", "").strip().rstrip("/"),
         provider_email=os.getenv("PROVIDER_EMAIL", "").strip(),

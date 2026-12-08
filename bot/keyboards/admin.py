@@ -33,11 +33,19 @@ def admin_menu(*, maintenance: bool = False) -> InlineKeyboardMarkup:
     return b.as_markup()
 
 
-def proxy_guard_kb(strict_on: bool) -> InlineKeyboardMarkup:
+def proxy_guard_kb(mode: str) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.button(
-        text="🟡 Switch to Standard Mode" if strict_on else "🟢 Switch to 100% Strict DNS",
-        callback_data=Adm(action="pgtoggle"),
+        text=("✅ " if mode == "balanced" else "") + "🟢 Balanced (Fraud ≤20%)",
+        callback_data=Adm(action="pg_balanced"),
+    )
+    b.button(
+        text=("✅ " if mode == "low" else "") + "🟡 Low (Zero Local Leak)",
+        callback_data=Adm(action="pg_low"),
+    )
+    b.button(
+        text=("✅ " if mode == "strict" else "") + "🔒 Strict (100% Hoster)",
+        callback_data=Adm(action="pg_strict"),
     )
     b.button(text="🧪 Test a Proxy", callback_data=Adm(action="pgtest"))
     b.button(text="⬅️ Admin panel", callback_data=Adm(action="panel"))
