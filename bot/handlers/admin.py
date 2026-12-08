@@ -4,15 +4,19 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import shutil
+import sqlite3
+import tempfile
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from urllib.parse import urlparse
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, FSInputFile, Message
 
 from bot.config import Config
 from bot.db import queries
@@ -21,9 +25,12 @@ from bot.handlers.common import safe_edit
 from bot.i18n import t
 from bot.keyboards.admin import (
     admin_menu,
+    ai_control_kb,
     back_to_panel,
+    base_cost_kb,
     broadcast_confirm_kb,
     cancel_admin,
+    clean_dead_kb,
     deposit_kb,
     product_edit_kb,
     products_list_kb,
@@ -39,9 +46,11 @@ from bot.services.ai_matcher import AiMatcher
 from bot.services.catalog_sync import sync_catalog_once
 from bot.services.notify import safe_send
 from bot.services.provider import ProviderClient, ProviderError, normalize_country_code, normalize_state_code
+from bot.services.purchase_api import resolve_base_cost
 from bot.states import (
     AddProductSG,
     BalanceSG,
+    BaseCostSG,
     BroadcastSG,
     EditProductSG,
     MarkupSG,
@@ -77,24 +86,28 @@ def _invalid_text_field(value: str, max_len: int) -> bool:
     return not value or len(value) > max_len or ":" in value
 
 
+async def _panel_kb(db: Database):
+    return admin_menu(maintenance=await queries.is_maintenance(db))
+
+
 # ================= panel / cancel =================
 @router.message(Command("admin"))
-async def cmd_admin(message: Message, state: FSMContext) -> None:
+async def cmd_admin(message: Message, state: FSMContext, db: Database) -> None:
     await state.clear()
-    await message.answer(PANEL_TEXT, reply_markup=admin_menu())
+    await message.answer(PANEL_TEXT, reply_markup=await _panel_kb(db))
 
 
 @router.message(Command("cancel"), ~StateFilter(None))  # only intercept when an admin is mid-flow
-async def admin_cancel_cmd(message: Message, state: FSMContext) -> None:
+async def admin_cancel_cmd(message: Message, state: FSMContext, db: Database) -> None:
     await state.clear()
-    await message.answer("✖️ Cancelled.\n\n" + PANEL_TEXT, reply_markup=admin_menu())
+    await message.answer("✖️ Cancelled.\n\n" + PANEL_TEXT, reply_markup=await _panel_kb(db))
 
 
 @router.callback_query(Adm.filter(F.action.in_({"panel", "cancel"})))
-async def cb_panel(cb: CallbackQuery, state: FSMContext) -> None:
+async def cb_panel(cb: CallbackQuery, state: FSMContext, db: Database) -> None:
     await state.clear()
     await cb.answer()
-    await safe_edit(cb.message, PANEL_TEXT, admin_menu())
+    await safe_edit(cb.message, PANEL_TEXT, await _panel_kb(db))
 
 
 # ================= add product =================
@@ -180,11 +193,13 @@ async def _finish_api_product(
     text = f"✅ <b>API product live!</b>\n\n{_product_text(p, config.currency)}"
 
     try:
-        base = await provider.price(hours)
+        base = await resolve_base_cost(db, provider, hours)
         sell = apply_markup(base, markup)
+        override = await queries.get_base_cost_override(db)
+        mode = "manual override" if override is not None else "auto"
         text += (
             f"\n\n💵 <b>Auto pricing</b>\n"
-            f"Base cost (auto): <b>{base} USD</b>\n"
+            f"Base cost ({mode}): <b>{base} USD</b>\n"
             f"Markup: <b>{format(markup.normalize(), 'f')}%</b>\n"
             f"Customer price: <b>{fmt_money(sell, config.currency)}</b>"
         )
@@ -316,6 +331,32 @@ async def product_toggle(cb: CallbackQuery, callback_data: AdmProduct, db: Datab
         return
     await cb.answer("Enabled" if p["is_active"] else "Disabled")
     await safe_edit(cb.message, _product_text(p, config.currency), product_edit_kb(p))
+
+
+@router.callback_query(AdmProduct.filter(F.action == "delete"))
+async def product_delete(cb: CallbackQuery, callback_data: AdmProduct, db: Database, config: Config) -> None:
+    p = await queries.get_product(db, callback_data.product_id)
+    if not p:
+        await cb.answer("Not found", show_alert=True)
+        return
+    deleted, orders = await queries.delete_product(db, callback_data.product_id)
+    if deleted:
+        await cb.answer("Deleted 🗑️")
+        logger.info("Admin %s deleted product #%s", cb.from_user.id, callback_data.product_id)
+        products = await queries.list_products(db)
+        if not products:
+            await safe_edit(cb.message, "🗑️ Product deleted. No products left.", back_to_panel())
+        else:
+            await safe_edit(cb.message, "🗑️ Product deleted.\n\n✏️ Choose a product:", products_list_kb(products, "view", config.currency))
+    else:
+        await cb.answer("Disabled (has orders)", show_alert=True)
+        p_after = await queries.get_product(db, callback_data.product_id)
+        await safe_edit(
+            cb.message,
+            f"⚠️ Cannot hard-delete product #{callback_data.product_id} because it has <b>{orders}</b> historical order(s). "
+            "It has been <b>disabled</b> instead.\n\n" + _product_text(p_after, config.currency),
+            product_edit_kb(p_after),
+        )
 
 
 _EDIT_PROMPTS = {
@@ -654,17 +695,20 @@ async def provider_balance(
     except ProviderError as exc:
         await safe_edit(cb.message, f"❌ Provider error: <code>{h(exc.msg)}</code>", back_to_panel())
         return
-    base = await provider.price(24)
+    base = await resolve_base_cost(db, provider, 24)
+    override = await queries.get_base_cost_override(db)
+    base_label = "Override" if override is not None else "Auto"
     markup = await queries.get_markup(db)
     sell = apply_markup(base, markup)
-    ai_status = "🟢 active" if ai_matcher.enabled else "⚪ disabled"
+    ai_on = ai_matcher.enabled and await queries.is_ai_enabled(db)
+    ai_status = "🟢 active" if ai_on else ("⏸ paused" if ai_matcher.enabled else "⚪ disabled")
     await safe_edit(
         cb.message,
         f"🏦 <b>Provider Status</b>\n\n"
         f"Account: {h(me.get('nickname') or me.get('email'))} (id {h(me.get('id_user'))})\n"
         f"USDT Balance: <b>{h(me.get('balance'))} USD</b>\n"
         f"Short-Term 24h Quota: <b>{h(me.get('short_nums', 0))} IPs</b>\n\n"
-        f"💵 Auto Base Cost: <b>{base} USD</b> / IP\n"
+        f"💵 Base Cost ({base_label}): <b>{base} USD</b> / IP\n"
         f"💹 Markup: <b>{format(markup.normalize(), 'f')}%</b> → Sell: <b>{fmt_money(sell, config.currency)}</b>\n"
         f"🤖 AI Smart Matcher: {ai_status}",
         back_to_panel(),
@@ -715,11 +759,13 @@ async def raw_price(cb: CallbackQuery, db: Database, config: Config, provider: P
         return
     products = [p for p in await queries.list_products(db) if p.get("source") == "api"]
     markup = await queries.get_markup(db)
-    base = await provider.price(24, force=True)
+    override = await queries.get_base_cost_override(db)
+    base = await resolve_base_cost(db, provider, 24, force=True)
     _, tiers = await provider.fetch_pricing_tiers()
+    mode = "Override" if override is not None else "Auto"
     lines = [
-        "🔎 <b>Provider Raw Price (Auto Base Cost)</b>",
-        f"Live Base Cost: <b>{base} USD</b> / IP",
+        f"🔎 <b>Provider Raw Price ({mode})</b>",
+        f"Active Base Cost: <b>{base} USD</b> / IP",
         f"Markup: <b>{format(markup.normalize(), 'f')}%</b>",
     ]
     if tiers:
@@ -833,6 +879,199 @@ async def provadd(cb: CallbackQuery, state: FSMContext, db: Database) -> None:
         "ℹ️ Credentials are not stored. Set PROVIDER_API_BASE + PROVIDER_EMAIL/PROVIDER_PASSWORD (or PROVIDER_TOKEN) in secrets.",
         back_to_panel(),
     )
+
+
+# ================= missing admin controls: base cost / AI / orders / dead stock / maint / backup =================
+@router.callback_query(Adm.filter(F.action == "basecost"))
+async def basecost_start(cb: CallbackQuery, state: FSMContext, db: Database, provider: ProviderClient) -> None:
+    await cb.answer()
+    override = await queries.get_base_cost_override(db)
+    auto_cost = await provider.price(24) if provider.enabled else Decimal("0.10")
+    await state.set_state(BaseCostSG.value)
+    cur = f"<b>{override} USD</b> (manual override)" if override is not None else f"<b>{auto_cost} USD</b> (automatic)"
+    await safe_edit(
+        cb.message,
+        f"💵 <b>API Base Cost</b>\n\n"
+        f"Current: {cur}\n"
+        f"Live auto base cost: <b>{auto_cost} USD</b> / IP\n\n"
+        "Send a new per-IP base cost in USD (e.g. <code>0.06</code> or <code>0.08</code>), "
+        "or press Reset to use automatic provider pricing.",
+        base_cost_kb(override is not None),
+    )
+
+
+@router.callback_query(Adm.filter(F.action == "basecost_auto"))
+async def basecost_reset(cb: CallbackQuery, state: FSMContext, db: Database) -> None:
+    await state.clear()
+    await queries.set_base_cost_override(db, None)
+    await cb.answer("Reset to Auto ✅")
+    logger.info("Admin %s reset base cost to auto", cb.from_user.id)
+    await safe_edit(
+        cb.message,
+        "✅ Base cost is now back to <b>automatic</b> live provider pricing.",
+        await _panel_kb(db),
+    )
+
+
+@router.message(BaseCostSG.value)
+async def basecost_value(message: Message, state: FSMContext, db: Database) -> None:
+    raw = (message.text or "").strip().replace(",", ".").lstrip("$")
+    if raw.lower() in {"auto", "reset", "0"}:
+        await queries.set_base_cost_override(db, None)
+        await state.clear()
+        await message.answer("✅ Base cost reset to <b>automatic</b>.", reply_markup=await _panel_kb(db))
+        return
+    try:
+        val = Decimal(raw)
+    except InvalidOperation:
+        val = Decimal(-1)
+    if not val.is_finite() or not Decimal("0.001") <= val <= Decimal("1000"):
+        await message.answer("❌ Send a valid USD cost between 0.001 and 1000 (or <code>auto</code>).", reply_markup=cancel_admin())
+        return
+    await queries.set_base_cost_override(db, val)
+    await state.clear()
+    logger.info("Admin %s set base cost override to %s USD", message.from_user.id, val)
+    await message.answer(
+        f"✅ API base cost override set to <b>{format(val.normalize(), 'f')} USD</b> / IP.\n"
+        "Customer prices now use <code>Base Cost × Markup%</code> immediately.",
+        reply_markup=await _panel_kb(db),
+    )
+
+
+async def _render_ai_control(db: Database, config: Config, ai_matcher: AiMatcher) -> tuple[str, object]:
+    ai_flag = await queries.is_ai_enabled(db)
+    last_raw = await queries.get_setting(db, "last_catalog_sync_summary")
+    last = {}
+    if last_raw:
+        try:
+            last = json.loads(last_raw)
+        except ValueError:
+            last = {}
+    if not ai_matcher.enabled:
+        status = "⚪ Not configured (set AI_GATEWAY_* secrets)"
+    elif ai_flag:
+        status = "🟢 Active"
+    else:
+        status = "⏸ Paused by admin"
+    lines = [
+        "🤖 <b>AI Smart Matcher & Sync Control</b>",
+        "",
+        f"AI Gateway: {status}",
+        "Auto-sync schedule: <b>Every startup (~5h45m, ~4x/day)</b>",
+    ]
+    if last.get("synced_at"):
+        lines.append(f"Last sync: {fmt_dt(last['synced_at'], config.timezone)}")
+        lines.append(f"Last quota: <b>{last.get('quota', '?')} IPs</b> · Locations: <b>{last.get('locations_count', '?')}</b>")
+        if last.get("ai_summary"):
+            lines.append(f"Last AI note: {h(last['ai_summary'])}")
+        if last.get("recommended_countries"):
+            lines.append(f"Suggested markets: <code>{', '.join(last['recommended_countries'])}</code>")
+    return "\n".join(lines), ai_control_kb(ai_flag)
+
+
+@router.callback_query(Adm.filter(F.action == "aictrl"))
+async def ai_control_view(cb: CallbackQuery, db: Database, config: Config, ai_matcher: AiMatcher) -> None:
+    await cb.answer()
+    text, kb = await _render_ai_control(db, config, ai_matcher)
+    await safe_edit(cb.message, text, kb)
+
+
+@router.callback_query(Adm.filter(F.action == "aitoggle"))
+async def ai_control_toggle(cb: CallbackQuery, db: Database, config: Config, ai_matcher: AiMatcher) -> None:
+    new_val = not await queries.is_ai_enabled(db)
+    await queries.set_ai_enabled(db, new_val)
+    await cb.answer("AI enabled 🟢" if new_val else "AI paused 🔴")
+    logger.info("Admin %s set ai_enabled=%s", cb.from_user.id, new_val)
+    text, kb = await _render_ai_control(db, config, ai_matcher)
+    await safe_edit(cb.message, text, kb)
+
+
+@router.callback_query(Adm.filter(F.action == "aitest"))
+async def ai_control_test(cb: CallbackQuery, db: Database, config: Config, ai_matcher: AiMatcher) -> None:
+    await cb.answer("Testing AI Gateway…")
+    await safe_edit(cb.message, "🧪 Pinging AI Gateway…")
+    ok, msg = await ai_matcher.ping()
+    text, kb = await _render_ai_control(db, config, ai_matcher)
+    badge = "✅ <b>AI Gateway test passed</b>" if ok else f"❌ <b>AI Gateway test failed</b>: <code>{h(msg)}</code>"
+    await safe_edit(cb.message, badge + "\n\n" + text, kb)
+
+
+@router.callback_query(Adm.filter(F.action == "orders"))
+async def recent_orders_view(cb: CallbackQuery, db: Database, config: Config) -> None:
+    await cb.answer()
+    rows = await queries.recent_orders(db, limit=15)
+    cur = config.currency
+    if not rows:
+        await safe_edit(cb.message, "📋 <b>Recent orders</b>\n\n— no orders yet —", back_to_panel())
+        return
+    lines = ["📋 <b>Recent orders (last 15)</b>", ""]
+    for r in rows:
+        who = f"@{h(r['username'])}" if r.get("username") else f"<code>{r['tg_id']}</code>"
+        tag = "⚡" if r.get("source") == "api" else "📦"
+        profit_str = ""
+        if r.get("cost") is not None:
+            profit_str = f" · +<b>{fmt_money(int(r['price']) - int(r['cost']), cur)}</b>"
+        lines.append(
+            f"{tag} <b>#{r['id']}</b> {h(r['name'])} ({h(r['country'])})\n"
+            f"   {who} · {fmt_money(r['price'], cur)}{profit_str} · {fmt_dt(r['created_at'], config.timezone)}"
+        )
+    await safe_edit(cb.message, "\n".join(lines)[:4000], back_to_panel())
+
+
+@router.callback_query(Adm.filter(F.action == "cleandead"))
+async def clean_dead_view(cb: CallbackQuery, db: Database) -> None:
+    await cb.answer()
+    count = await queries.dead_proxies_count(db)
+    text = (
+        f"🧹 <b>Clean dead stock</b>\n\n"
+        f"Dead unreferenced proxies in database: <b>{count}</b>\n"
+        "Deleting them keeps your database compact without affecting any past orders."
+    )
+    await safe_edit(cb.message, text, clean_dead_kb(count))
+
+
+@router.callback_query(Adm.filter(F.action == "cleandead_go"))
+async def clean_dead_exec(cb: CallbackQuery, db: Database) -> None:
+    removed = await queries.clean_dead_proxies(db)
+    await cb.answer(f"Deleted {removed} ✅")
+    logger.info("Admin %s cleaned %s dead proxies", cb.from_user.id, removed)
+    await safe_edit(cb.message, f"✅ Removed <b>{removed}</b> dead proxies.", back_to_panel())
+
+
+@router.callback_query(Adm.filter(F.action == "maint"))
+async def maintenance_toggle(cb: CallbackQuery, db: Database) -> None:
+    new_val = not await queries.is_maintenance(db)
+    await queries.set_maintenance(db, new_val)
+    await cb.answer("Maintenance ON 🚧" if new_val else "Shop LIVE 🟢")
+    logger.info("Admin %s set maintenance_mode=%s", cb.from_user.id, new_val)
+    status = "🚧 <b>Maintenance mode is ON</b> (customers see a maintenance notice; admins still have full access)." if new_val else "🟢 <b>Shop is LIVE</b> (customers can browse and buy normally)."
+    await safe_edit(cb.message, f"{PANEL_TEXT}\n\n{status}", await _panel_kb(db))
+
+
+@router.callback_query(Adm.filter(F.action == "backup"))
+async def backup_db(cb: CallbackQuery, config: Config) -> None:
+    await cb.answer("Preparing backup…")
+    src = Path(config.db_path)
+    if not src.exists():
+        await safe_edit(cb.message, "❌ Database file not found.", back_to_panel())
+        return
+    stamp = utcnow().strftime("%Y%m%d_%H%M")
+    tmp_dir = Path(tempfile.mkdtemp(prefix="dbbak_"))
+    dst = tmp_dir / f"shop_backup_{stamp}.db"
+    try:
+        # Consistent online SQLite backup copy (safe with WAL mode)
+        with sqlite3.connect(str(src)) as s_conn, sqlite3.connect(str(dst)) as d_conn:
+            s_conn.backup(d_conn)
+        await cb.message.answer_document(
+            FSInputFile(str(dst), filename=dst.name),
+            caption=f"💾 Database backup ({stamp} UTC). Keep this file private.",
+        )
+        logger.info("Admin %s exported DB backup", cb.from_user.id)
+    except Exception as exc:
+        logger.exception("DB backup failed")
+        await cb.message.answer(f"❌ Backup failed: <code>{h(repr(exc))}</code>", reply_markup=back_to_panel())
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 # ================= broadcast =================

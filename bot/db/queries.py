@@ -217,6 +217,79 @@ async def set_markup(db: Database, value: Decimal) -> None:
     await set_setting(db, "markup_percent", format(value.normalize(), "f"))
 
 
+async def get_base_cost_override(db: Database) -> Decimal | None:
+    raw = await get_setting(db, "base_cost_override")
+    if not raw:
+        return None
+    try:
+        value = Decimal(raw)
+    except InvalidOperation:
+        return None
+    return value if value.is_finite() and value > 0 else None
+
+
+async def set_base_cost_override(db: Database, value: Decimal | None) -> None:
+    await set_setting(db, "base_cost_override", "" if value is None else format(value.normalize(), "f"))
+
+
+async def is_ai_enabled(db: Database) -> bool:
+    raw = await get_setting(db, "ai_enabled", "1")
+    return raw != "0"
+
+
+async def set_ai_enabled(db: Database, enabled: bool) -> None:
+    await set_setting(db, "ai_enabled", "1" if enabled else "0")
+
+
+async def is_maintenance(db: Database) -> bool:
+    raw = await get_setting(db, "maintenance_mode", "0")
+    return raw == "1"
+
+
+async def set_maintenance(db: Database, enabled: bool) -> None:
+    await set_setting(db, "maintenance_mode", "1" if enabled else "0")
+
+
+async def delete_product(db: Database, product_id: int) -> tuple[bool, int]:
+    """Delete a product if it has no orders. Returns (deleted, order_count)."""
+    async with db.transaction() as tx:
+        orders = int(await tx.fetchval("SELECT COUNT(*) FROM orders WHERE product_id = ?", (product_id,), default=0))
+        if orders > 0:
+            await tx.execute("UPDATE products SET is_active = 0 WHERE id = ?", (product_id,))
+            return False, orders
+        await tx.execute("DELETE FROM proxies WHERE product_id = ?", (product_id,))
+        await tx.execute("DELETE FROM products WHERE id = ?", (product_id,))
+        return True, 0
+
+
+async def dead_proxies_count(db: Database) -> int:
+    return int(
+        await db.fetchval(
+            "SELECT COUNT(*) FROM proxies p WHERE p.status = 'dead' "
+            "AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.proxy_id = p.id)",
+            default=0,
+        )
+    )
+
+
+async def clean_dead_proxies(db: Database) -> int:
+    async with db.transaction() as tx:
+        res = await tx.execute(
+            "DELETE FROM proxies WHERE status = 'dead' "
+            "AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.proxy_id = proxies.id)"
+        )
+        return res.rowcount
+
+
+async def recent_orders(db: Database, limit: int = 15) -> list[dict]:
+    return await db.fetchall(
+        "SELECT o.id, o.price, o.cost, o.created_at, u.tg_id, u.username, p.name, p.country, p.source "
+        "FROM orders o JOIN users u ON u.id = o.user_id JOIN products p ON p.id = o.product_id "
+        "ORDER BY o.id DESC LIMIT ?",
+        (limit,),
+    )
+
+
 # ======================= stock =======================
 async def add_proxies(
     db: Database, product_id: int, entries: list[tuple[str, int, str, str]]

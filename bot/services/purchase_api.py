@@ -42,13 +42,21 @@ class ApiPurchaseResult:
     provider_order_id: int | None
 
 
+async def resolve_base_cost(db: Database, provider: ProviderClient, hours: int = 24, *, force: bool = False):
+    """Return admin base cost override if set in SQLite, else auto-fetch live from provider."""
+    override = await queries.get_base_cost_override(db)
+    if override is not None:
+        return override
+    return await provider.price(hours, force=force)
+
+
 async def list_price(db: Database, provider: ProviderClient, product: dict) -> int | None:
-    """Price shown in the shop: provider auto base cost x markup. None if provider is disabled."""
+    """Price shown in the shop: provider base cost x markup. None if provider is disabled."""
     if not provider.enabled:
         return None
     hours = int(product.get("duration_hours") or 24)
     try:
-        base = await provider.price(hours)
+        base = await resolve_base_cost(db, provider, hours)
     except ProviderError as exc:
         logger.warning("Price lookup failed for product %s: %s", product["id"], exc.msg)
         return None
@@ -91,7 +99,7 @@ async def purchase_api_proxy(
     # ---- 1. verify live base cost & markup before charging ----
     markup = await queries.get_markup(db)
     try:
-        base_price = await provider.price(hours)
+        base_price = await resolve_base_cost(db, provider, hours)
     except ProviderError as exc:
         raise PurchaseError(
             "api_failed",

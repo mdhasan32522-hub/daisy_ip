@@ -405,7 +405,13 @@ class ProviderClient:
                         ).strip()
                         if sc:
                             states.append({"code": sc, "name": sn})
-            out.append({"code": code, "name": name, "states": states})
+            weight_raw = item.get("weight")
+            try:
+                weight = int(weight_raw) if weight_raw is not None else 999999
+            except (TypeError, ValueError):
+                weight = 999999
+            out.append({"code": code, "name": name, "states": states, "weight": weight})
+        out.sort(key=lambda x: (x["weight"], x["code"]))
         return out
 
     async def locations(self, *, force: bool = False) -> list[dict]:

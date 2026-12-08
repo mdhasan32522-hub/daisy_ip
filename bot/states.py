@@ -28,6 +28,10 @@ class MarkupSG(StatesGroup):
     value = State()
 
 
+class BaseCostSG(StatesGroup):
+    value = State()
+
+
 class ProviderCheckSG(StatesGroup):
     link = State()
     key = State()

@@ -284,7 +284,7 @@ async def _run_smart_search(
     by_id = {int(p["id"]): p for p in catalog}
 
     suggestion = None
-    if ai_matcher.enabled:
+    if ai_matcher.enabled and await queries.is_ai_enabled(db):
         suggestion = await ai_matcher.match_user_request(
             query_text, catalog, live_locs, lang, config.currency
         )
@@ -572,9 +572,16 @@ async def cb_confirm(
         except PurchaseError as err:
             if err.suggest_alternatives and product:
                 catalog, live_locs = await _hydrate_catalog(db, provider)
-                suggestion = await ai_matcher.suggest_alternatives(
-                    product, catalog, live_locs, lang, config.currency
-                )
+                ai_on = ai_matcher.enabled and await queries.is_ai_enabled(db)
+                if ai_on:
+                    suggestion = await ai_matcher.suggest_alternatives(
+                        product, catalog, live_locs, lang, config.currency
+                    )
+                else:
+                    from bot.services.ai_matcher import AiSuggestion, _deterministic_alternatives
+                    suggestion = AiSuggestion(
+                        suggested_product_ids=_deterministic_alternatives(product, catalog, limit=3)
+                    )
                 by_id = {int(p["id"]): p for p in catalog}
                 alt_products = [by_id[pid] for pid in suggestion.suggested_product_ids if pid in by_id]
                 if alt_products:
@@ -721,7 +728,7 @@ async def fallback(
     ai_matcher: AiMatcher,
 ) -> None:
     text_in = (message.text or "").strip()
-    if ai_matcher.enabled and 2 <= len(text_in) <= 300 and not text_in.startswith("/"):
+    if ai_matcher.enabled and await queries.is_ai_enabled(db) and 2 <= len(text_in) <= 300 and not text_in.startswith("/"):
         wait_msg = await message.answer(t(lang, "ai_searching", query=h(text_in[:60])))
         handled = await _run_smart_search(
             wait_msg, text_in, state, db, db_user, lang, config, provider, ai_matcher, explicit_mode=False

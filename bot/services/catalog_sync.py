@@ -58,7 +58,8 @@ async def sync_catalog_once(
     try:
         me = await provider.me()
         live_locs = await provider.locations(force=True)
-        base_cost = await provider.price(24, force=True)
+        override = await queries.get_base_cost_override(db)
+        base_cost = override if override is not None else await provider.price(24, force=True)
     except ProviderError as exc:
         logger.warning("Catalog sync failed: %s", exc.msg)
         if notify:
@@ -97,7 +98,12 @@ async def sync_catalog_once(
             enabled_now.append(pid)
             p["is_active"] = 1
 
-    ai_review = await ai_matcher.review_catalog_sync(api_products, live_locs, quota, str(base_cost))
+    ai_active = ai_matcher.enabled and await queries.is_ai_enabled(db)
+    ai_review = (
+        await ai_matcher.review_catalog_sync(api_products, live_locs, quota, str(base_cost))
+        if ai_active
+        else None
+    )
 
     now_str = to_db(utcnow())
     markup = await queries.get_markup(db)

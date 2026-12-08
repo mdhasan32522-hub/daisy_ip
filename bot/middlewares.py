@@ -72,6 +72,15 @@ class UserMiddleware(BaseMiddleware):
             return None
 
         lang = db_user["lang"]
+        if not is_admin and await queries.is_maintenance(self.db):
+            if isinstance(event, CallbackQuery):
+                with suppress(Exception):
+                    await event.answer(t(lang, "maintenance"), show_alert=True)
+            elif isinstance(event, Message):
+                with suppress(Exception):
+                    await event.answer(t(lang, "maintenance"))
+            return None
+
         if not is_admin and self._throttled(user.id):
             if isinstance(event, CallbackQuery):
                 with suppress(Exception):

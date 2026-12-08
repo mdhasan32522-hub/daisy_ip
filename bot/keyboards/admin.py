@@ -5,22 +5,61 @@ from bot.keyboards.callbacks import Adm, AdmProduct, AdmSource, AdmType, Bcast, 
 from bot.utils import fmt_money
 
 
-def admin_menu() -> InlineKeyboardMarkup:
+def admin_menu(*, maintenance: bool = False) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.button(text="➕ Add product", callback_data=Adm(action="add"))
-    b.button(text="✏️ Edit / disable product", callback_data=Adm(action="products"))
+    b.button(text="✏️ Manage products", callback_data=Adm(action="products"))
     b.button(text="📤 Upload stock", callback_data=Adm(action="upload"))
+    b.button(text="🧹 Clean dead stock", callback_data=Adm(action="cleandead"))
     b.button(text="💳 Pending deposits", callback_data=Adm(action="deposits"))
+    b.button(text="📋 Recent orders", callback_data=Adm(action="orders"))
     b.button(text="📊 Stats", callback_data=Adm(action="stats"))
     b.button(text="📣 Broadcast", callback_data=Adm(action="broadcast"))
-    b.button(text="👤 Ban / unban user", callback_data=Adm(action="users"))
-    b.button(text="💵 Add / remove balance", callback_data=Adm(action="users"))
+    b.button(text="👤 Users (Ban / Bal)", callback_data=Adm(action="users"))
+    b.button(text="💾 Backup DB", callback_data=Adm(action="backup"))
     b.button(text="💹 Markup %", callback_data=Adm(action="markup"))
+    b.button(text="💵 Base cost", callback_data=Adm(action="basecost"))
     b.button(text="🏦 Provider balance", callback_data=Adm(action="provbal"))
     b.button(text="🔄 Sync provider", callback_data=Adm(action="provsync"))
     b.button(text="🔎 Raw price", callback_data=Adm(action="rawprice"))
-    b.button(text="🧪 Provider api checker", callback_data=Adm(action="provchk"))
-    b.adjust(1, 1, 2, 2, 1, 1, 2, 2, 1)
+    b.button(text="🤖 AI & Sync", callback_data=Adm(action="aictrl"))
+    b.button(text="🧪 API checker", callback_data=Adm(action="provchk"))
+    b.button(
+        text="🚧 Maint: ON" if maintenance else "🟢 Shop: LIVE",
+        callback_data=Adm(action="maint"),
+    )
+    b.adjust(2)
+    return b.as_markup()
+
+
+def ai_control_kb(ai_on: bool) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.button(
+        text="🔴 Pause AI" if ai_on else "🟢 Enable AI",
+        callback_data=Adm(action="aitoggle"),
+    )
+    b.button(text="🧪 Test AI Gateway", callback_data=Adm(action="aitest"))
+    b.button(text="🔄 Run Sync Now", callback_data=Adm(action="provsync"))
+    b.button(text="⬅️ Admin panel", callback_data=Adm(action="panel"))
+    b.adjust(2, 1, 1)
+    return b.as_markup()
+
+
+def clean_dead_kb(count: int) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    if count > 0:
+        b.button(text=f"🧹 Delete {count} dead proxies", callback_data=Adm(action="cleandead_go"))
+    b.button(text="⬅️ Admin panel", callback_data=Adm(action="panel"))
+    b.adjust(1)
+    return b.as_markup()
+
+
+def base_cost_kb(has_override: bool) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    if has_override:
+        b.button(text="🔄 Reset to Auto Base Cost", callback_data=Adm(action="basecost_auto"))
+    b.button(text="✖️ Cancel", callback_data=Adm(action="cancel"))
+    b.adjust(1)
     return b.as_markup()
 
 
@@ -95,13 +134,14 @@ def product_edit_kb(product: dict) -> InlineKeyboardMarkup:
         text="🔴 Disable" if product["is_active"] else "🟢 Enable",
         callback_data=AdmProduct(action="toggle", product_id=pid),
     )
+    b.button(text="🗑️ Delete", callback_data=AdmProduct(action="delete", product_id=pid))
     if product.get("source") == "api":
         b.button(text="📍 Edit state/region", callback_data=AdmProduct(action="region", product_id=pid))
         b.button(text="⏳ Edit hours", callback_data=AdmProduct(action="hours", product_id=pid))
         b.button(text="📝 Edit name", callback_data=AdmProduct(action="name", product_id=pid))
         b.button(text="🌍 Edit country", callback_data=AdmProduct(action="country", product_id=pid))
         b.button(text="⬅️ Products", callback_data=Adm(action="products"))
-        b.adjust(1, 2, 2, 1)
+        b.adjust(2, 2, 2, 1)
         return b.as_markup()
     b.button(text="💵 Edit price", callback_data=AdmProduct(action="price", product_id=pid))
     b.button(text="⏳ Edit duration", callback_data=AdmProduct(action="duration", product_id=pid))
@@ -109,7 +149,7 @@ def product_edit_kb(product: dict) -> InlineKeyboardMarkup:
     b.button(text="🌍 Edit country", callback_data=AdmProduct(action="country", product_id=pid))
     b.button(text="📤 Upload stock", callback_data=AdmProduct(action="upload", product_id=pid))
     b.button(text="⬅️ Products", callback_data=Adm(action="products"))
-    b.adjust(1, 2, 2, 1, 1)
+    b.adjust(2, 2, 2, 1, 1)
     return b.as_markup()
 
 

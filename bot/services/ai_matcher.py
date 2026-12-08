@@ -266,6 +266,18 @@ class AiMatcher:
             used_ai=False,
         )
 
+    async def ping(self) -> tuple[bool, str]:
+        """Quick live health check against the AI Gateway."""
+        if not self.enabled:
+            return False, "AI Gateway is not configured"
+        res = await self._chat_json(
+            'Reply with JSON ONLY: {"ok": true}',
+            "Ping",
+        )
+        if res and res.get("ok"):
+            return True, "AI Gateway responded OK"
+        return False, "AI Gateway did not return a valid response"
+
     async def review_catalog_sync(
         self,
         api_products: list[dict],
@@ -274,7 +286,7 @@ class AiMatcher:
         base_cost: str,
     ) -> dict[str, Any] | None:
         """Ask the AI gateway during periodic catalog sync to summarize stock health and suggest
-        top available countries not yet listed in the shop."""
+        top high-demand available countries not yet listed in the shop."""
         if not self.enabled:
             return None
         system_prompt = (
@@ -282,9 +294,9 @@ class AiMatcher:
             "Review the provider's live quota, live base cost, live available locations, and the shop's current API products. "
             "Reply with JSON ONLY:\n"
             '{"summary": "short 1-sentence health note (max 150 chars)", '
-            '"recommended_countries": ["US", "GB", "DE"]}\n'
-            "Only include ISO-2 country codes in recommended_countries that exist in live_locations "
-            "and are not already listed in shop_api_products (up to 3)."
+            '"recommended_countries": ["GB", "DE", "CA"]}\n'
+            "In recommended_countries, pick up to 3 HIGH-DEMAND Tier-1 proxy markets (e.g. US, GB, CA, DE, NL, FR, AU, JP, SG) "
+            "that exist in live_locations and are NOT already in shop_api_products."
         )
         payload = {
             "provider_quota_ips": int(quota),
@@ -300,7 +312,8 @@ class AiMatcher:
                 for p in api_products[:40]
             ],
             "live_locations_count": len(live_locations),
-            "live_locations_sample": [loc["code"] for loc in live_locations[:60]],
+            "featured_locations": [loc["code"] for loc in live_locations if loc.get("weight", 1) == 0][:30],
+            "all_live_locations": [loc["code"] for loc in live_locations],
         }
         parsed = await self._chat_json(system_prompt, json.dumps(payload, ensure_ascii=False))
         if not parsed:
