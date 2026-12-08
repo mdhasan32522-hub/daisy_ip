@@ -15,9 +15,9 @@ from datetime import timedelta
 from bot.db import queries
 from bot.db.database import Database
 from bot.services.provider import ProviderClient, ProviderError, normalize_country_code, normalize_state_code
-from bot.services.proxy_checker import ProxyChecker
+from bot.services.proxy_checker import ProxyChecker, ProxyGuardReport
 from bot.services.purchase import PurchaseError
-from bot.utils import apply_markup, h, price_minor_up, to_db, utcnow
+from bot.utils import apply_markup, bind_customer_credentials, h, price_minor_up, to_db, utcnow
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +40,7 @@ class ApiPurchaseResult:
     price: int
     cost: int
     provider_order_id: int | None
+    guard: ProxyGuardReport = ProxyGuardReport(ok=True, dns_action="SKIPPED")
 
 
 async def resolve_base_cost(db: Database, provider: ProviderClient, hours: int = 24, *, force: bool = False):
@@ -135,7 +136,8 @@ async def purchase_api_proxy(
         if res.rowcount != 1:
             raise PurchaseError("insufficient")
 
-    # ---- 4. generate from provider & check liveness ----
+    # ---- 4. generate from provider, bind & verify with Proxy Guard before delivery ----
+    strict_dns = await queries.is_strict_dns_guard(db, default=checker.strict_dns)
     dead = 0
     last_note = ""
     attempts = max(1, min(int(max_checks), 3))  # short-term generation consumes quota -> cap retries safely
@@ -187,14 +189,21 @@ async def purchase_api_proxy(
                 ),
             )
 
-        proxy = proxies[0]
-        if not await checker.check(proxy):
+        raw_proxy = proxies[0]
+        guard = await checker.verify_and_bind(raw_proxy, strict_dns=strict_dns, expected_country=cc)
+        if not guard.ok:
             dead += 1
-            last_note = "generated proxy failed connectivity check"
-            logger.warning("Provider proxy for product #%s failed liveness check (attempt %s)", product_id, dead)
+            last_note = ", ".join(guard.block_reasons) or "failed Proxy Guard check"
+            logger.warning(
+                "Provider proxy for product #%s blocked by Proxy Guard (attempt %s): %s",
+                product_id, dead, last_note,
+            )
             continue
 
-        # ---- 5. save proxy + order ----
+        # Bind verified upstream proxy into final customer credentials
+        proxy = bind_customer_credentials(raw_proxy, custom_host=provider.custom_host)
+
+        # ---- 5. save bound credentials + order ----
         now = utcnow()
         sold_at = to_db(now)
         expires_at = to_db(now + timedelta(hours=hours))
@@ -234,12 +243,12 @@ async def purchase_api_proxy(
 
         balance = int(await db.fetchval("SELECT balance FROM users WHERE id = ?", (user_id,), default=0))
         logger.info(
-            "API order #%s: user=%s product=%s loc=%s price=%s cost=%s",
-            order_id, user_id, product_id, loc_label, sale, cost,
+            "API order #%s: user=%s product=%s loc=%s price=%s cost=%s guard=%s",
+            order_id, user_id, product_id, loc_label, sale, cost, guard.dns_action,
         )
-        return ApiPurchaseResult(order_id, product, proxy, expires_at, balance, sale, cost, None)
+        return ApiPurchaseResult(order_id, product, proxy, expires_at, balance, sale, cost, None, guard)
 
-    # ---- all connectivity checks failed: refund the customer ----
+    # ---- all Proxy Guard checks failed: refund the customer ----
     await _credit(db, user_id, sale)
     logger.error("API purchase refunded: product %s user %s (%s)", product_id, user_id, last_note)
     raise PurchaseError(
@@ -247,6 +256,7 @@ async def purchase_api_proxy(
         dead_count=dead,
         admin_msg=(
             f"⚠️ <b>Refund issued</b>: generated provider proxies for product #{product_id} ({pname}, "
-            f"<code>{h(loc_label)}</code>) failed connectivity check ({dead} tried). User <code>{tg}</code> was refunded."
+            f"<code>{h(loc_label)}</code>) blocked by Proxy Guard ({dead} tried: <code>{h(last_note)}</code>). "
+            f"User <code>{tg}</code> was refunded."
         ),
     )

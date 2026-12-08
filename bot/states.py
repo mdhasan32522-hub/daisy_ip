@@ -33,6 +33,10 @@ class ProviderCheckSG(StatesGroup):
     key = State()
 
 
+class ProxyGuardTestSG(StatesGroup):
+    line = State()
+
+
 class EditProductSG(StatesGroup):
     value = State()
 

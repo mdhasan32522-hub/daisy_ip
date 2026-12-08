@@ -23,6 +23,7 @@ from urllib.parse import urlparse
 
 import aiohttp
 
+from bot.proxy_guard.retry_after import RetryAfterOutOfRange, retry_delay_ms
 from bot.utils import parse_proxy_line
 
 logger = logging.getLogger(__name__)
@@ -172,6 +173,10 @@ class ProviderClient:
     def base_url(self) -> str:
         return self._base
 
+    @property
+    def custom_host(self) -> str:
+        return self._custom_host
+
     def _clean_msg(self, msg: str) -> str:
         """Mask upstream hostname if the provider echoes it inside an error message."""
         if not msg or not self._host:
@@ -248,9 +253,10 @@ class ProviderClient:
                         if resp.status == 429 and attempt < MAX_429_RETRIES:
                             attempt += 1
                             try:
-                                wait = float(resp.headers.get("Retry-After", "5"))
-                            except ValueError:
-                                wait = 5.0
+                                delay_ms = retry_delay_ms(resp.headers.get("Retry-After"), fallback_ms=5_000)
+                                wait = delay_ms / 1000.0
+                            except RetryAfterOutOfRange:
+                                wait = float(MAX_RETRY_AFTER)
                             wait = min(max(wait, 1.0), MAX_RETRY_AFTER)
                             logger.warning("Provider rate limit (429), waiting %.0fs", wait)
                             await asyncio.sleep(wait)
@@ -476,8 +482,6 @@ class ProviderClient:
                 logger.warning("Skipping unparseable provider proxy line")
                 continue
             host, port, username, password = parsed
-            if self._custom_host:
-                host = self._custom_host
             proxies.append({"host": host, "port": port, "username": username, "password": password})
 
         return {

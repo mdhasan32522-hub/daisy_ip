@@ -87,8 +87,11 @@ TEXTS: dict[str, dict[str, str]] = {
         "checking": "⏳ Processing your order and testing the proxy… please wait.",
         "processing": "⏳ Your previous order is still processing…",
         "delivered": (
-            "✅ <b>Order #{order_id} complete!</b>\n\n📦 {name}\n\n<b>host:port:user:pass</b>\n<code>{line}</code>\n\n"
-            "<b>SOCKS5 URL</b>\n<code>{url}</code>\n\n⏳ Expires: {expires}\n💰 Remaining balance: {balance}"
+            "✅ <b>Order #{order_id} complete!</b>\n\n📦 {name}\n🛡️ Guard: {guard}\n\n"
+            "<b>host:port:user:pass</b>\n<code>{line}</code>\n\n"
+            "<b>SOCKS5H URL (DNS-safe)</b>\n<code>{url}</code>\n\n"
+            "<b>HTTP URL</b>\n<code>{http_url}</code>\n\n"
+            "⏳ Expires: {expires}\n💰 Remaining balance: {balance}"
         ),
         "balance": "💰 Your balance: <b>{balance}</b>\n🆔 Your ID: <code>{tg_id}</code>",
         "choose_method": "➕ Choose a payment method:",
@@ -218,8 +221,11 @@ TEXTS: dict[str, dict[str, str]] = {
         "checking": "⏳ Обрабатываем заказ и проверяем прокси… подождите.",
         "processing": "⏳ Ваш предыдущий заказ ещё обрабатывается…",
         "delivered": (
-            "✅ <b>Заказ #{order_id} выполнен!</b>\n\n📦 {name}\n\n<b>host:port:user:pass</b>\n<code>{line}</code>\n\n"
-            "<b>SOCKS5 URL</b>\n<code>{url}</code>\n\n⏳ Действует до: {expires}\n💰 Остаток баланса: {balance}"
+            "✅ <b>Заказ #{order_id} выполнен!</b>\n\n📦 {name}\n🛡️ Проверка: {guard}\n\n"
+            "<b>host:port:user:pass</b>\n<code>{line}</code>\n\n"
+            "<b>SOCKS5H URL (без DNS-утечек)</b>\n<code>{url}</code>\n\n"
+            "<b>HTTP URL</b>\n<code>{http_url}</code>\n\n"
+            "⏳ Действует до: {expires}\n💰 Остаток баланса: {balance}"
         ),
         "balance": "💰 Ваш баланс: <b>{balance}</b>\n🆔 Ваш ID: <code>{tg_id}</code>",
         "choose_method": "➕ Выберите способ оплаты:",

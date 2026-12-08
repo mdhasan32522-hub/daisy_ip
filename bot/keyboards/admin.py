@@ -23,12 +23,25 @@ def admin_menu(*, maintenance: bool = False) -> InlineKeyboardMarkup:
     b.button(text="🔄 Sync provider", callback_data=Adm(action="provsync"))
     b.button(text="🔎 Raw price", callback_data=Adm(action="rawprice"))
     b.button(text="🤖 AI & Sync", callback_data=Adm(action="aictrl"))
+    b.button(text="🛡️ Proxy Guard", callback_data=Adm(action="pguard"))
     b.button(text="🧪 API checker", callback_data=Adm(action="provchk"))
     b.button(
         text="🚧 Maint: ON" if maintenance else "🟢 Shop: LIVE",
         callback_data=Adm(action="maint"),
     )
-    b.adjust(2)
+    b.adjust(2, 2, 2, 2, 2, 2, 2, 2, 2, 1)
+    return b.as_markup()
+
+
+def proxy_guard_kb(strict_on: bool) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.button(
+        text="🟡 Switch to Standard Mode" if strict_on else "🟢 Switch to 100% Strict DNS",
+        callback_data=Adm(action="pgtoggle"),
+    )
+    b.button(text="🧪 Test a Proxy", callback_data=Adm(action="pgtest"))
+    b.button(text="⬅️ Admin panel", callback_data=Adm(action="panel"))
+    b.adjust(1)
     return b.as_markup()
 
 

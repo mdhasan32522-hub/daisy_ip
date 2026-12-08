@@ -47,7 +47,7 @@ from bot.services.proxy_checker import ProxyChecker
 from bot.services.purchase import PurchaseError, purchase_proxy
 from bot.services.purchase_api import PriceChanged, list_price, purchase_api_proxy
 from bot.states import DepositSG, SmartFindSG
-from bot.utils import fmt_dt, fmt_money, h, mask_ip, now_db, parse_money, proxy_line, proxy_url
+from bot.utils import fmt_dt, fmt_money, h, mask_ip, now_db, parse_money, proxy_http_url, proxy_line, proxy_url
 
 logger = logging.getLogger(__name__)
 router = Router(name="user")
@@ -622,8 +622,10 @@ async def cb_confirm(
             "delivered",
             order_id=res.order_id,
             name=h(res.product["name"]),
+            guard=h(res.guard.summary_badge()),
             line=h(proxy_line(res.proxy)),
-            url=h(proxy_url(res.proxy)),
+            url=h(proxy_url(res.proxy, scheme="socks5h")),
+            http_url=h(proxy_http_url(res.proxy)),
             expires=fmt_dt(res.expires_at, config.timezone),
             balance=fmt_money(res.balance, config.currency),
         )

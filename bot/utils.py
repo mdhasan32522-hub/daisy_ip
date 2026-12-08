@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
 from html import escape
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 DT_FMT = "%Y-%m-%d %H:%M:%S"  # all timestamps stored in UTC with this format
@@ -103,8 +104,25 @@ def proxy_line(p: dict) -> str:
     return f"{p['host']}:{p['port']}:{p['username']}:{p['password']}"
 
 
-def proxy_url(p: dict) -> str:
-    return f"socks5://{p['username']}:{p['password']}@{p['host']}:{p['port']}"
+def proxy_url(p: dict, scheme: str = "socks5h") -> str:
+    """Build DNS-safe proxy URL (socks5h:// or http:// — NEVER local-DNS socks5://)."""
+    safe_scheme = "http" if scheme == "http" else "socks5h"
+    user = quote(str(p["username"]), safe="")
+    pwd = quote(str(p["password"]), safe="")
+    host = f"[{p['host']}]" if ":" in str(p["host"]) else str(p["host"])
+    return f"{safe_scheme}://{user}:{pwd}@{host}:{p['port']}"
+
+
+def proxy_http_url(p: dict) -> str:
+    return proxy_url(p, scheme="http")
+
+
+def bind_customer_credentials(proxy: dict, *, custom_host: str = "") -> dict:
+    """Bind verified upstream proxy into final customer delivery credentials."""
+    bound = dict(proxy)
+    if custom_host.strip():
+        bound["host"] = custom_host.strip()
+    return bound
 
 
 def parse_proxy_line(line: str) -> tuple[str, int, str, str] | None:

@@ -45,6 +45,8 @@ class Config:
     proxy_check_timeout: int
     max_proxy_checks: int
     rate_limit_seconds: float
+    proxy_guard_strict_dns: bool = True
+    proxy_guard_dns_probes: int = 2
     # Upstream short-term residential (24h) proxy provider
     provider_api_base: str = ""
     provider_email: str = ""
@@ -109,10 +111,12 @@ def load_config() -> Config:
         log_file=os.getenv("LOG_FILE", "logs/bot.log").strip(),
         log_level=os.getenv("LOG_LEVEL", "INFO").strip().upper(),
         proxy_check_enabled=_bool("PROXY_CHECK_ENABLED", True),
-        proxy_check_url=os.getenv("PROXY_CHECK_URL", "http://api.ipify.org?format=json").strip(),
-        proxy_check_timeout=_int("PROXY_CHECK_TIMEOUT", 10),
+        proxy_check_url=os.getenv("PROXY_CHECK_URL", "https://api.ipify.org?format=json").strip(),
+        proxy_check_timeout=_int("PROXY_CHECK_TIMEOUT", 12),
         max_proxy_checks=max(1, _int("MAX_PROXY_CHECKS", 5)),
         rate_limit_seconds=_float("RATE_LIMIT_SECONDS", 0.7),
+        proxy_guard_strict_dns=_bool("PROXY_GUARD_STRICT_DNS", True),
+        proxy_guard_dns_probes=max(1, min(_int("PROXY_GUARD_DNS_PROBES", 2), 6)),
         provider_api_base=os.getenv("PROVIDER_API_BASE", "").strip().rstrip("/"),
         provider_email=os.getenv("PROVIDER_EMAIL", "").strip(),
         provider_password=os.getenv("PROVIDER_PASSWORD", "").strip(),

@@ -250,6 +250,17 @@ async def set_maintenance(db: Database, enabled: bool) -> None:
     await set_setting(db, "maintenance_mode", "1" if enabled else "0")
 
 
+async def is_strict_dns_guard(db: Database, default: bool = True) -> bool:
+    raw = await get_setting(db, "proxy_guard_strict_dns")
+    if raw is None or raw == "":
+        return default
+    return raw == "1"
+
+
+async def set_strict_dns_guard(db: Database, enabled: bool) -> None:
+    await set_setting(db, "proxy_guard_strict_dns", "1" if enabled else "0")
+
+
 async def delete_product(db: Database, product_id: int) -> tuple[bool, int]:
     """Delete a product if it has no orders. Returns (deleted, order_count)."""
     async with db.transaction() as tx:

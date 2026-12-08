@@ -14,8 +14,9 @@ import logging
 from dataclasses import dataclass
 from datetime import timedelta
 
+from bot.db import queries
 from bot.db.database import Database, Tx
-from bot.services.proxy_checker import ProxyChecker
+from bot.services.proxy_checker import ProxyChecker, ProxyGuardReport
 from bot.utils import to_db, utcnow
 
 logger = logging.getLogger(__name__)
@@ -47,6 +48,7 @@ class PurchaseResult:
     expires_at: str
     balance: int
     price: int
+    guard: ProxyGuardReport = ProxyGuardReport(ok=True, dns_action="SKIPPED")
 
 
 async def _take_proxy(
@@ -124,15 +126,21 @@ async def purchase_proxy(
         )
         order_id = int(order.lastrowid or 0)
 
-    # ---- step 2: test, swap dead ones ----
+    # ---- step 2: verify with Proxy Guard, swap dead/leaking ones ----
+    strict_dns = await queries.is_strict_dns_guard(db, default=checker.strict_dns)
     checks = 0
     dead = 0
+    guard = ProxyGuardReport(ok=True, dns_action="SKIPPED")
     while True:
         checks += 1
-        if await checker.check(proxy):
+        guard = await checker.verify_and_bind(proxy, strict_dns=strict_dns)
+        if guard.ok:
             break
         dead += 1
-        logger.warning("Order #%s: proxy id=%s is dead, marking dead", order_id, proxy["id"])
+        logger.warning(
+            "Order #%s: proxy id=%s blocked by Proxy Guard (%s), marking dead",
+            order_id, proxy["id"], ",".join(guard.block_reasons),
+        )
         async with db.transaction() as tx:
             await tx.execute("UPDATE proxies SET status = 'dead' WHERE id = ?", (proxy["id"],))
             nxt = None
@@ -152,4 +160,4 @@ async def purchase_proxy(
 
     balance = int(await db.fetchval("SELECT balance FROM users WHERE id = ?", (user_id,), default=0))
     logger.info("Order #%s: user=%s product=%s proxy=%s price=%s", order_id, user_id, product_id, proxy["id"], price)
-    return PurchaseResult(order_id, product, proxy, expires_at, balance, price)
+    return PurchaseResult(order_id, product, proxy, expires_at, balance, price, guard)

@@ -63,7 +63,13 @@ def build_dispatcher(config: Config, db: Database) -> Dispatcher:
         config.ai_gateway_model,
         config.ai_gateway_timeout,
     )
-    dp["checker"] = ProxyChecker(config.proxy_check_enabled, config.proxy_check_url, config.proxy_check_timeout)
+    dp["checker"] = ProxyChecker(
+        config.proxy_check_enabled,
+        config.proxy_check_url,
+        config.proxy_check_timeout,
+        strict_dns=config.proxy_guard_strict_dns,
+        dns_probes=config.proxy_guard_dns_probes,
+    )
 
     mw = UserMiddleware(db, config)
     dp.message.outer_middleware(mw)
