@@ -17,7 +17,7 @@ def admin_menu() -> InlineKeyboardMarkup:
     b.button(text="💵 Add / remove balance", callback_data=Adm(action="users"))
     b.button(text="💹 Markup %", callback_data=Adm(action="markup"))
     b.button(text="🏦 Provider balance", callback_data=Adm(action="provbal"))
-    b.button(text="🔄 Sync provider (12h)", callback_data=Adm(action="provsync"))
+    b.button(text="🔄 Sync provider", callback_data=Adm(action="provsync"))
     b.button(text="🔎 Raw price", callback_data=Adm(action="rawprice"))
     b.button(text="🧪 Provider api checker", callback_data=Adm(action="provchk"))
     b.adjust(1, 1, 2, 2, 1, 1, 2, 2, 1)

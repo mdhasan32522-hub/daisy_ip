@@ -273,12 +273,12 @@ class AiMatcher:
         quota: int,
         base_cost: str,
     ) -> dict[str, Any] | None:
-        """Ask the AI gateway during the 12-hour sync to summarize stock health and suggest
+        """Ask the AI gateway during periodic catalog sync to summarize stock health and suggest
         top available countries not yet listed in the shop."""
         if not self.enabled:
             return None
         system_prompt = (
-            "You are an automated proxy catalog sync agent running every 12 hours. "
+            "You are an automated proxy catalog sync agent. "
             "Review the provider's live quota, live base cost, live available locations, and the shop's current API products. "
             "Reply with JSON ONLY:\n"
             '{"summary": "short 1-sentence health note (max 150 chars)", '

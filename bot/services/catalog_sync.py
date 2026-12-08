@@ -1,6 +1,6 @@
-"""Automatic 12-hour catalog sync agent.
+"""Automatic catalog sync agent (runs fresh on every ~5h45m bot startup cycle, ~4x/day).
 
-Every 12 hours (persisted in SQLite settings so 5h45m GitHub Actions restarts keep an exact schedule):
+On every startup (and every 5h40m if running continuously):
 1. Refreshes live provider quota, live location inventory, and live auto base cost.
 2. Synchronizes API product availability against real provider inventory (only re-enables products
    that were auto-disabled by the sync, never overriding manual admin disables).
@@ -26,8 +26,9 @@ from bot.utils import apply_markup, fmt_money, from_db, h, to_db, utcnow
 
 logger = logging.getLogger(__name__)
 
-SYNC_INTERVAL_SECONDS = 12 * 3600
-CHECK_POLL_SECONDS = 900  # check every 15 min whether 12h have elapsed
+SYNC_INTERVAL_SECONDS = 340 * 60  # 5h40m: aligns with 5h45m GitHub Actions cycle (~4x/day)
+STARTUP_COOLDOWN_SECONDS = 10 * 60  # avoid duplicate sync if restarted twice within 10 min
+CHECK_POLL_SECONDS = 900  # check every 15 min for continuous runs
 _KEY_LAST_SYNC = "last_catalog_sync_at"
 _KEY_AUTO_DISABLED = "auto_disabled_api_products"
 _KEY_LAST_SUMMARY = "last_catalog_sync_summary"
@@ -59,12 +60,12 @@ async def sync_catalog_once(
         live_locs = await provider.locations(force=True)
         base_cost = await provider.price(24, force=True)
     except ProviderError as exc:
-        logger.warning("12h catalog sync failed: %s", exc.msg)
+        logger.warning("Catalog sync failed: %s", exc.msg)
         if notify:
             await notify_admins(
                 bot,
                 config.admin_ids,
-                f"⚠️ <b>12h Catalog Sync failed</b>: <code>{h(exc.msg)}</code>",
+                f"⚠️ <b>Provider Catalog Sync failed</b>: <code>{h(exc.msg)}</code>",
             )
         return {"ok": False, "error": exc.msg}
 
@@ -127,7 +128,7 @@ async def sync_catalog_once(
 
     if notify:
         lines = [
-            "🔄 <b>12h Provider & AI Catalog Sync</b>",
+            "🔄 <b>Provider & AI Catalog Sync</b>",
             f"📦 Quota: <b>{quota} IPs</b> · Balance: <b>{h(balance)} USD</b>",
             f"🌍 Live locations: <b>{len(live_locs)}</b>",
             f"💵 Base cost: <b>{base_cost} USD</b> → Sell: <b>{summary['sell_price']}</b>",
@@ -147,15 +148,14 @@ async def sync_catalog_once(
     return summary
 
 
-async def _is_sync_due(db: Database) -> bool:
+async def _elapsed_since_last_sync(db: Database) -> float | None:
     last = await queries.get_setting(db, _KEY_LAST_SYNC)
     if not last:
-        return True
+        return None
     try:
-        elapsed = (utcnow() - from_db(last)).total_seconds()
+        return (utcnow() - from_db(last)).total_seconds()
     except ValueError:
-        return True
-    return elapsed >= SYNC_INTERVAL_SECONDS
+        return None
 
 
 async def catalog_sync_loop(
@@ -165,15 +165,27 @@ async def catalog_sync_loop(
     provider: ProviderClient,
     ai_matcher: AiMatcher,
 ) -> None:
-    """Background loop checking every 15m and running sync every 12h."""
-    # Small startup delay so bot finishes initializing before network sync
-    await asyncio.sleep(15)
-    while True:
-        try:
-            if provider.enabled and await _is_sync_due(db):
+    """Run a fresh catalog sync on every bot startup (~4x/day with 5h45m restarts),
+    with a short 10-minute cooldown against back-to-back manual restarts."""
+    await asyncio.sleep(10)
+    try:
+        if provider.enabled:
+            elapsed = await _elapsed_since_last_sync(db)
+            if elapsed is None or elapsed >= STARTUP_COOLDOWN_SECONDS:
                 await sync_catalog_once(bot, db, config, provider, ai_matcher, notify=True)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("Startup catalog sync failed")
+
+    while True:
+        await asyncio.sleep(CHECK_POLL_SECONDS)
+        try:
+            if provider.enabled:
+                elapsed = await _elapsed_since_last_sync(db)
+                if elapsed is None or elapsed >= SYNC_INTERVAL_SECONDS:
+                    await sync_catalog_once(bot, db, config, provider, ai_matcher, notify=True)
         except asyncio.CancelledError:
             raise
         except Exception:
             logger.exception("Catalog sync loop iteration failed")
-        await asyncio.sleep(CHECK_POLL_SECONDS)
